@@ -14,6 +14,60 @@ entries below this introduction; preserve earlier notes. Use
 
 
 
+## 2026-12-02 UTC-07:00 — Codex — Commit and sync acceptance tests
+
+- Brad authorized commit and sync of the reusable acceptance adapter and suite.
+- Reviewed tree: only this task's source, tests, package configuration and
+  documentation/context files changed. Whitespace check passed. Prior entry
+  records all 245 tests and required checks passing; no runtime changes since.
+- Checkpoint included in the scoped commit. Next commands: commit, pull --rebase,
+  push, then verify matching remote/local tips, zero ahead/behind and clean tree.
+- No live merchant/Sandbox verification, deployment or publication.
+
+
+## 2026-12-02 UTC-07:00 — Codex — Executable merchant acceptance baseline
+
+### Completed
+- Brad requested executable integration-policy acceptance tests and confirmed the
+  reusable merchant-adapter seam required by the TDD skill. D018 records scope.
+- Added src/acceptance/{contract,runner,reference,cli}.ts: reusable adapter,
+  33 isolated behavioral scenarios, validated/redacted observations, failure
+  stage/field reporting, lifecycle cleanup and explicit reference/merchant modes.
+- Covers decisions/REVIEW capture and refunds, failed capture/refunds, duplicate
+  checkout/events across restart, rejected/no-op webhook deliveries, retries and
+  fallback provenance, token refresh, Retry-After/deadline, non-evaluation failures,
+  unknown POST outcomes, reporting recovery, device and payment identity mapping.
+- npm run test:acceptance requires --reference or --adapter <trusted local module>;
+  optional --output creates a new private JSON report without overwriting files.
+  Added package acceptance exports and docs/ACCEPTANCE_TESTS.md; README links usage.
+- Added runner regression/fault tests and CLI process tests, including policy
+  violations, secret-safe errors, output overwrite protection and custom adapters.
+
+### Verification
+- Red/green cycles observed for missing runner, added scenarios, observation
+  filtering and strengthened lifecycle assertions. Initial full-suite CLI test
+  incorrectly expected checkout faults to fail operation-only scenarios; corrected
+  the test to require the actual failure, then reran all checks.
+- Passed build, typecheck, all 245 tests, separate 21 contract tests using cached
+  specification, lint, full formatting and whitespace checks. Compiled reference
+  smoke: 33 scenarios passed. CLI reference/custom adapter and output behavior
+  exercised through process tests. Installed Node v26.3.0 used, not pinned 26.13.0.
+
+### Limits and next steps
+- No real merchant adapter or live Sandbox validation. Reference is an in-memory
+  harness model, not an integration implementation or provider verification.
+- Explicit untested requirements documented: controlled concurrency/crash and
+  stale/early callbacks, browser DDC, KHASH, full payload/configuration coverage,
+  cryptographic boundary cases, richer retry timing and deployed scheduler checks.
+- Adapter must observe real external state/provider ledgers, implement actual
+  restart and bounded polling; experiment host must enforce process deadlines.
+  The harness cannot independently attest adapter honesty or prevent adapter logs.
+- No new MCP tools/network permissions, merchant edits, deployment or publication.
+- Started clean master; only this task's files are modified/untracked. No commit
+  or push. Next: implement a real merchant adapter against the documented contract,
+  preserving evaluator ownership outside the integration agent's writable workspace.
+
+
 ## 2026-11-23 14:53 UTC-0700 — Codex — Commit and sync POC improvements
 
 - User authorized commit and sync of completed general MCP improvements and

@@ -242,3 +242,17 @@ with a link to their replacement.
 - **Limits:** These are maintainer-confirmed mappings, not a claim of live
   production testing. The MCP itself stays Sandbox-only; no merchant edits or
   production calls, commit or push authorized.
+
+## D018 — Reusable merchant acceptance adapter
+
+- **Date:** 2026-12-02
+- **Status:** Accepted implementation scope.
+- **Authority:** Brad requested executable integration-policy acceptance tests and
+  selected “reusable adapter” after confirming the test interface.
+- **Decision:** Build an external adapter-driven behavioral suite plus a
+  deterministic reference model. Drive checkout, webhook delivery and injected
+  failures; observe application state and confirmed provider effects. Keep these
+  results separate from caller-reported MCP readiness. A reference pass verifies
+  the harness only; real merchant and Sandbox verification need separate adapters.
+- **Scope:** Preserve existing client policy and MCP network restrictions. No
+  merchant checkout edits, real payments, deployment or automatic improvement loop.

@@ -461,6 +461,19 @@ npm run lint
 npm run format:check
 ```
 
+The external merchant acceptance runner is separate from MCP unit/contract tests:
+
+```sh
+npm run test:acceptance -- --reference
+npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs
+```
+
+The reference run checks the harness against a synthetic model only. The adapter
+run drives a consuming application's checkout and controlled providers. See
+[acceptance tests](docs/ACCEPTANCE_TESTS.md) for the adapter contract, executable
+coverage, JSON reports and untested requirements. No merchant or live Sandbox
+adapter is included. This runner does not add MCP tools or network operations.
+
 Run `npm run schema:fetch` before the tests. Contract tests intentionally use the
 fingerprinted official specification instead of a permissive mock. Tests make
 no live authentication or order requests; authentication and retrieval tests use synthetic

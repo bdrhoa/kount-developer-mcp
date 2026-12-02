@@ -11,7 +11,9 @@
     "kount-developer-mcp": "dist/index.js"
   },
   "exports": {
-    ".": "./dist/server.js"
+    ".": "./dist/server.js",
+    "./acceptance": "./dist/acceptance/runner.js",
+    "./acceptance/contract": "./dist/acceptance/contract.js"
   },
   "files": [
     "dist",
@@ -20,7 +22,8 @@
     "CONTRIBUTING.md",
     "LICENSE",
     "docs/SOURCES.md",
-    "docs/CLIENT_INTEGRATION_POLICY.md"
+    "docs/CLIENT_INTEGRATION_POLICY.md",
+    "docs/ACCEPTANCE_TESTS.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -33,7 +36,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "test:acceptance": "tsx src/acceptance/cli.ts"
   },
   "keywords": [
     "mcp",
