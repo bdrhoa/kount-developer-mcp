@@ -14,6 +14,102 @@ entries below this introduction; preserve earlier notes. Use
 
 
 
+## 2026-12-04 16:17 UTC-07:00 — Claude Code — OpenShop merchant adapter and baseline acceptance run
+
+### Current state
+- Goal: an independent OpenShop `MerchantAdapter` for this repo's acceptance suite
+  (D018), run against an OpenShop baseline that has no Kount integration.
+- This repo was only read, not changed. The suite ran unmodified at `7c8d23c`
+  (clean tree), via `npm run test:acceptance -- --adapter …`. Only this entry is new.
+- The evaluator is a separate private repo, `bdrhoa/openshop-kount-evaluator`
+  (local: `../openshop/openshop-kount-evaluator`), with commits `491e283`, `906278b`
+  and `197fdf7` pushed to `main`. It sits outside the OpenShop checkout the
+  integration agent edits.
+- OpenShop branch `poc/kount-run-120401` was created from `main` at `f65cf3c`
+  and pushed with no commits of its own. Site `kount-poc-run-120401` was
+  cloned from `kount-poc-base` and deployed (Worker version `01d50443…`).
+
+### Completed
+- Evaluator `src/adapter.mjs`: builds the app with its own wrangler (dry run)
+  and runs it in workerd via pinned Miniflare 4.20251008.0. Every outbound fetch
+  goes to deterministic doubles: Stripe (`api.stripe.com`) and Kount (the token
+  host plus Commerce v2 orders/PATCH/GET/batch reversals). All other hosts are
+  blocked and recorded, including production Kount hosts.
+- How the adapter drives the app:
+  - Checkout goes through the real `POST /api/create-checkout-session`, then a
+    simulated hosted payment, signed Stripe events and the success route.
+  - Reviewer events are signed RSA-PSS/SHA-256 (salt 32) over the timestamp
+    plus the body, using a test key, and sent to the app's webhook route.
+  - `restart()` replaces the workerd process over persisted KV/R2/D1/DO
+    state; the process IDs are recorded.
+  - `recover()` runs the app's own `scheduled()` handler.
+- Provider fields come from the doubles' ledgers; app fields come from admin
+  routes named in a per-integration profile (`profiles/*.json`). The adapter
+  never returns values from `Setup` and holds no business logic.
+- Classified sidecar diagnostics separate failures that the runner reports with
+  only a stage: provisioning, missing route, unsupported
+  operation/setting/input, unusable recovery handler, unmapped observation and
+  timeout. `scripts/evaluate.mjs` joins them to the runner report.
+- Baseline manifest `manifests/baseline-run-120401.json`: commits, dependency
+  pins, deployed instance and clone-isolation findings.
+- Report `reports/baseline-run-120401/BASELINE_REPORT.md` explains every
+  failure. The README covers usage, test controls, evidence sources and how to
+  evaluate another checkout.
+
+### Verification
+- `npm run test:acceptance -- --reference` passed 33/33 (harness only).
+- Evaluator self-tests passed 8/8 against a fixture worker. They covered:
+  signatures verifying inside workerd, the 401/Retry-After/dropped-connection
+  script, egress blocking, and restart with durable KV plus `scheduled()`.
+- Baseline provisioning passed, and the ordinary checkout check passed 9/9,
+  including durable state across a real restart.
+- Baseline acceptance (33 scenarios), with identical counts in two runs:
+  - 14 `behavioral_assertion` failures (for example `payment: captured` on a
+    decline, `fulfillmentAllowed: true` while under review, and 0 evaluation
+    attempts).
+  - 14 `unsupported_operation`: no webhook processor and no Kount operation routes.
+  - 1 `unsupported_input` (device session) and 1 `unsupported_setting` (deadline).
+  - 3 `passed_vacuous_no_kount_traffic`.
+- Not verified: no OpenShop Kount integration exists yet, so the adapter's
+  webhook, evaluation, response-loss and recovery paths have run only against
+  the fixture. There were no Sandbox, live payment or deployed-instance tests.
+- Ran on Node v26.3.0, not the pinned 26.13.0.
+
+### Decisions and open questions
+- No new decision was recorded. The suite contract issues below are proposals
+  for Brad, with evidence in the baseline report:
+  1. Vacuous passes: `approve`, `payment-none` and `payment-nonpersistent` pass
+     with no Kount code. `Observation` has no "no payload" value, and `approve`
+     asserts neither `evaluationAttempts` nor `decisionSource`.
+  2. No configuration channel exists for `deadlineMs` or for pre/post flow
+     selection; the D009 inventory names only retries and fallback.
+  3. `checkout(attemptId)` redelivery has no wire form for hosted checkout.
+     Post-flow `setup` must create and authorize the session.
+  4. The `reporting` states are not defined in terms of a specific provider
+     update.
+  5. The reviewer event id field and timestamp format are unconfirmed; the
+     adapter sends `id` and an ISO-8601 `X-Event-Timestamp`.
+  6. `executeOperation` assumes the merchant exposes an invokable surface.
+  7. The doc asks for clock injection, which isn't possible without app
+     cooperation; real time is used instead.
+- Clone isolation: KV is copied once and R2 starts empty. Shared across runs:
+  - the Stripe test key and account, so admin orders list every run's sessions;
+  - the admin password hash;
+  - a leftover `*/5` cron with no handler in `kount-poc-base.toml`;
+  - the local `wrangler.toml`, the tracked `dist/` files and the Kount Sandbox
+    portal.
+
+### Next steps
+1. After an integration lands on `poc/kount-run-120401`, copy
+   `profiles/openshop-baseline.json` in the evaluator repo and bind it to the
+   integration's routes, ENV names and order fields. Record the evidence for
+   each binding in the profile, then run `node scripts/evaluate.mjs --app …
+   --suite … --profile … --label …`.
+2. Decide whether to tighten the suite for vacuous passes and to define deadline
+   and flow configuration channels (a new decision after D018).
+3. Optionally update the suite's Node engine or the local Node to 26.13.0.
+
+
 ## 2026-12-02 UTC-07:00 — Codex — Commit and sync acceptance tests
 
 - Brad authorized commit and sync of the reusable acceptance adapter and suite.
