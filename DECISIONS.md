@@ -269,3 +269,20 @@ with a link to their replacement.
   be shared. Preserve existing endpoint URLs and registrations when moving code.
 - **Reason:** Each provider's verification rules and event handling can be found
   and reviewed independently.
+
+## D020 — Skip pre-authorization scenarios for post-authorization workflows
+
+- **Date:** 2026-12-04
+- **Status:** Accepted evaluation rule; applies D006 to D018 acceptance runs.
+- **Authority:** Brad, after the first integrated OpenShop run: "Pre-authorization
+  scenarios should be skipped for post-authorization workflows like OpenShop."
+- **Decision:** When a merchant integration supports only post-authorization
+  (for example, hosted Stripe Checkout), pre-authorization scenarios are reported
+  as skipped (not applicable), neither passed nor failed. They are excluded from
+  the verdict.
+- **Current implementation:** the evaluator's `evaluate.mjs`
+  (`skipped_flow_not_supported`, evaluator commit `e9454fa`). This repo's runner
+  still reports them as failed; changing it is an open proposal (HANDOFF
+  2026-12-04 21:15).
+- **Limits:** A skipped scenario is untested, not conformant. Post-authorization
+  coverage of the skipped behaviours needs post-flow scenarios.

@@ -4,6 +4,109 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-04 21:15 UTC-07:00 — Claude Code — First integrated OpenShop acceptance run (run 120401)
+
+### Current state
+- Goal: run this suite, via the independent evaluator, against the first
+  OpenShop Kount integration (post-authorization on hosted Stripe Checkout, D006).
+- This repo was only read; the suite ran unmodified at `993a731` (clean). Only
+  this entry and D020 are new here, uncommitted.
+- OpenShop `poc/kount-run-120401` at `b6e78dd` (integration `29215ce` plus a test
+  fix), handoff updated in `0683546`, pushed.
+- Evaluator `bdrhoa/openshop-kount-evaluator`: changes `e9454fa` and report
+  `cab5479`, merged to `main` as `8615d7a` (PR #1). The report records
+  `e9454fa` because the run used that commit.
+
+### Completed (evaluator repo; no suite or OpenShop changes)
+- `profiles/run-120401.json` binds the integration's real surfaces, with
+  evidence per binding:
+  - flows: `post` only;
+  - ENV: `KOUNT_MAX_RETRIES`, `KOUNT_FALLBACK_DECISION`, `KOUNT_DEADLINE_MS` and
+    the webhook key (base64 SPKI);
+  - Durable Object `KOUNT_ORDERS`;
+  - webhooks: `/api/webhooks/stripe` and `/api/webhooks/kount`;
+  - recovery: cron `scheduled()`;
+  - operations: `token` only → `POST /api/admin/kount/auth-check`;
+  - observation: `kount.review` and `kount.decisionSource` on admin orders.
+- Fixed the gate that the 16:35 Codex review flagged (its finding 1). The
+  ordinary checkout now:
+  - runs in a flow the profile declares;
+  - requires zero Kount calls only for the baseline profile, and one Kount
+    evaluation with `decisionSource: kount` for an integration;
+  - requires the success route to relay the provider's `payment_status`
+    (`unpaid` under manual capture) rather than require `paid`.
+  - Re-checked on baseline `f65cf3c`: still passes with no Kount traffic.
+- Adapter: Stripe events produced by post-flow `setup` are held until
+  `checkout()`. Before this fix, `observe()` flushed them, and the app screened
+  the order during setup, so `post-authorization-decline` failed its first
+  `payment: authorized` check.
+- `evaluate.mjs` classifies scenarios whose `Setup.flow` the profile does not
+  declare as `skipped_flow_not_supported` (D020).
+  - `acceptance.status` is the verdict over applicable scenarios.
+  - `runnerStatus` keeps this runner's own verdict.
+
+### Verification
+- Evaluator self-tests: 9/9 (one new test covers the skip rule).
+- Run 120401 (app `b6e78dd`, suite `993a731`, evaluator `e9454fa`, all clean):
+  - provisioning: passed;
+  - ordinary checkout (post, APPROVE): passed. Kount evaluated once, the payment
+    was captured, the order is ready to ship and state survived a restart.
+  - acceptance: **1 passed** (`post-authorization-decline`: one evaluation,
+    authorization canceled, 0 captures, fulfillment blocked, `CANCELED` report
+    confirmed) and **32 skipped**;
+  - this runner's status: `failed`, because it counts the skipped scenarios as
+    failures.
+- Not verified: Sandbox, a deployed instance or a real browser. The provider
+  responses all came from the evaluator's doubles.
+
+### Decisions and open questions
+- D020 (accepted, Brad): skip pre-authorization scenarios for
+  post-authorization-only integrations.
+- Proposals for this suite (not implemented):
+  1. **Flow applicability in the runner.** 32 of 33 scenarios hard-code
+     `flow: 'pre'`, and only one uses `post`. For a hosted-Checkout merchant the
+     suite therefore checks only one behaviour, post-auth DECLINE.
+     - Not exercised: APPROVE capture, REVIEW hold, reviewer webhooks,
+       refunds, capture failure, retries, Retry-After, deadline, fallback,
+       401 refresh, response loss, reporting and restart recovery, device and
+       payment mapping, and operations.
+     - Add post-authorization variants with post semantics: authorized before
+       evaluation; DECLINE cancels; REVIEW captures and holds.
+     - Let the runner report flow-inapplicable scenarios as skipped, not failed.
+       The evaluator does this now only by joining its sidecar diagnostics.
+  2. **`executeOperation` needs per-order context.** OpenShop's provider read is
+     `GET /api/admin/kount/orders/:sessionId/provider`. A static operation
+     surface cannot name the scenario's order, so `get_order` stayed unbound.
+     Consider passing the scenario's order/session identity to the operation.
+  3. **Readiness reporting enum (`src/tools/reporting-evidence.ts`).**
+     `lastOutcome` has no value for a transient response such as a 503. The
+     OpenShop agent self-reported a 503 outage as `awaiting_response_failure` and
+     got `reporting.outcomeConsistency: failed`. The client's own mapping is:
+     PATCH/data-only with no response → `unknown`, transient → `pending`,
+     4xx → `rejected`. Consider a `transient_failure` value, or guidance mapping
+     5xx/429.
+  4. **Device data collection source.** The OpenShop agent reported that Kount's
+     device-collection article returned HTTP 403 to automated fetches, so it
+     took the SDK API, collector hosts and CSP needs from the
+     `@kount/kount-web-client-sdk` 2.2.4 package source. Guide content naming
+     those hosts and the CSP would remove that guesswork. The
+     `device-session-reuse` question is still open.
+  5. Still open from the 16:17 and 16:35 entries:
+     - vacuous passes (`approve` asserts no evaluation or `decisionSource`);
+     - deadline and flow configuration channels;
+     - reviewer event id and timestamp format, which still need real-delivery
+       confirmation.
+
+### Next steps
+1. If Brad accepts proposal 1, add post-authorization scenario variants and
+   flow-applicability reporting to `src/acceptance/runner.ts`, and extend the
+   reference model in `src/acceptance/reference.ts` for post semantics. Then
+   re-run the reference, then the evaluator with `profiles/run-120401.json`.
+2. Decide proposals 2 and 3, and the earlier open items, as new decisions after
+   D020.
+3. Sandbox verification of the OpenShop integration (real token, evaluation,
+   PATCH, signed reviewer delivery) remains outstanding.
+
 ## 2026-12-04 17:12 UTC-07:00 — Codex — Webhook processor organization guidance
 
 ### Completed
