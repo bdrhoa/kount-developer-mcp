@@ -256,3 +256,16 @@ with a link to their replacement.
   the harness only; real merchant and Sandbox verification need separate adapters.
 - **Scope:** Preserve existing client policy and MCP network restrictions. No
   merchant checkout edits, real payments, deployment or automatic improvement loop.
+
+## D019 — Provider-specific webhook processor modules
+
+- **Date:** 2026-12-04
+- **Status:** Accepted client implementation guidance.
+- **Authority:** Brad requested general guidance on separating webhook processors
+  after observing multiple providers implemented together in the POC.
+- **Decision:** For applications that receive webhooks from multiple providers,
+  use a clearly named file or module per provider. Keep provider-specific
+  verification and event handling together. Routing and application services can
+  be shared. Preserve existing endpoint URLs and registrations when moving code.
+- **Reason:** Each provider's verification rules and event handling can be found
+  and reviewed independently.

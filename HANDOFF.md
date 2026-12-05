@@ -4,6 +4,62 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-04 17:12 UTC-07:00 — Codex — Webhook processor organization guidance
+
+### Completed
+- Added provider-neutral guidance to `src/resources/v2/webhook-policy.ts` and
+  reused it in MCP server instructions. Both the `webhooks` and `policy` guide
+  topics expose it. Give each provider a clearly named processor module with
+  its own verification and event handling. Shared routing and application
+  services are fine. Preserve registered endpoint URLs when moving code.
+- Documented the guidance in `docs/CLIENT_INTEGRATION_POLICY.md` and recorded
+  decision D019. Extended the stdio test to verify both guide responses.
+
+### Verification and next steps
+- `npm run build`, `npm run typecheck`, and `npm test` passed (245 tests).
+  Formatting passed for changed TypeScript files. A stdio initialization
+  request to the built server returned the guidance in its instructions.
+- Reconnect clients that run this local build to receive the new instructions.
+
+## 2026-12-04 16:35 UTC-07:00 — Codex — Review first evaluator POC
+
+### Current state
+- Reviewed the baseline report, MCP acceptance contract/runner, and evaluator
+  source. Local evaluator `main` is at `197fdf7`; the local OpenShop POC branch
+  is still at the pinned pre-integration baseline `f65cf3c`. GitHub connector
+  returned 404 for the private repo and shell DNS blocked independent tip checks.
+- Review only. No code, profile, or merchant changes. This entry is the only MCP
+  working-tree change.
+
+### Findings and proposed next steps
+1. Preserve the existing evaluator and baseline report. Fix `scripts/evaluate.mjs`
+   before grading an integrated candidate: it runs `checkoutSmoke()` on the same
+   app/profile and skips acceptance if it fails. The baseline smoke explicitly
+   requires zero Kount evaluations, so it rejects an APPROVE flow that evaluates
+   successfully. Use a baseline-only gate and candidate-aware provisioning/smoke.
+   Make command exit status reflect the evaluation outcome before using it in CI.
+2. Tighten the shared acceptance suite: require an actual provider decision for
+   APPROVE and observed evaluation payloads for payment identity checks, with a
+   distinct representation for absence of a payload. Re-run the pinned baseline
+   as a negative control. The evaluator's sidecar already flags the three false
+   passes, but the shared runner currently accepts them.
+3. Define adapter generation guidance for flow applicability (hosted OpenShop is
+   post-authorization per D006), deadlines, redelivery identity, and evidence for
+   reporting/recovery. Grade applicable behavior without adding merchant routes
+   just for tests; record unsupported and untested capabilities explicitly. Bind
+   a separate profile once an integrated checkout exists. Verify actual reviewer
+   delivery format before treating deterministic events as provider conformance.
+- No new policy or decisions recorded. Brad asked for an assessment. No manual
+  evaluator regeneration or Sandbox run is needed before these fixes.
+
+### Verification
+- Reference passed all 33 scenarios using `node --import tsx src/acceptance/cli.ts
+  --reference` on Node v26.3.0. The npm invocation was blocked by the runtime's
+  IPC socket restriction. Evaluator rerun passed three standalone tests; five
+  workerd tests could not start because loopback listening was denied. Claude's
+  recorded 9/9 baseline smoke and 8/8 fixture results stand as prior evidence.
+- Integrated OpenShop, deployed instance, and Sandbox remain unverified by this
+  evaluator.
 
 
 

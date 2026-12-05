@@ -3,6 +3,8 @@ export const webhookPolicy = {
   scope: 'Consuming application guidance; the MCP does not host a webhook.',
   processor:
     'Always create the consuming application webhook processor, expose its actual HTTPS URL to the user, and show it display-only in an existing configuration screen. Do not create a UI solely for this. An unconfigured key must not remove the route; reject business events safely until configured.',
+  organization:
+    'When an application receives webhooks from multiple providers, put each provider’s processor in a separate, clearly named source file or module, such as webhooks/<provider>, following the project’s conventions. Keep provider-specific signature verification and event handling in that module. A shared router can delegate to these modules, and they can reuse common application services. Preserve existing endpoint URLs and registrations when moving code.',
   providerRegistration:
     'Before adding a payment-provider webhook receiver, inventory existing routes and registered endpoints. Reuse the path or verify an intentional alias; compare exact registered/deployed URL, flow-required event subscriptions and a recent authenticated business delivery through the handler to a correlated real Sandbox evaluation. Use readiness providerDelivery evidence; route existence, mocks and unsigned probes are insufficient.',
   diagnostics: {

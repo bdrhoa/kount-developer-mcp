@@ -190,9 +190,13 @@ describe('MCP over actual stdio', () => {
       expect(await call('get_integration_guide', {})).toMatchObject({
         structuredContent: { topic: 'overview', policyTopic: 'policy' },
       });
+      const organization = expect.stringContaining('each provider’s processor in a separate');
       expect(await call('get_integration_guide', { topic: 'policy' })).toMatchObject({
         structuredContent: {
-          integrationPolicy: { review: { capture: expect.stringContaining('Always capture') } },
+          integrationPolicy: {
+            review: { capture: expect.stringContaining('Always capture') },
+            webhooks: { organization },
+          },
         },
       });
       expect(
@@ -211,7 +215,7 @@ describe('MCP over actual stdio', () => {
       });
       expect(await call('get_integration_guide', { topic: 'webhooks' })).toMatchObject({
         structuredContent: {
-          webhookPolicy: { authority: 'maintainer_requested' },
+          webhookPolicy: { authority: 'maintainer_requested', organization },
           reliabilityFixtures: { scenarios: expect.any(Array) },
           policyTopic: 'policy',
         },

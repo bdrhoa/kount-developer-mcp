@@ -11,6 +11,11 @@ Only `authenticate_sandbox` makes a network call; network scope remains Sandbox.
   URL to the user. Keep the route present when configuration is incomplete;
   reject business events safely until verification is configured. If an existing
   configuration screen is available, show the URL display-only. No new UI is required.
+- When an application receives webhooks from multiple providers, give each
+  provider a clearly named processor file or module, such as `webhooks/<provider>`.
+  Keep signature verification and event handling for each provider in its module.
+  A shared router can delegate to the processors, which can reuse common
+  application services. Preserve endpoint URLs and registrations when moving code.
 - Verify timestamp plus original body bytes with the configured webhook public
   key using RSA-PSS/SHA-256 and salt 32. Compare normalized SPKI SHA-256 key
   fingerprints locally for the exact endpoint/environment and effective configuration.
