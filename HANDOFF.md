@@ -4,6 +4,88 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-04 21:38 UTC-07:00 — Codex — Authorization discovery and DDC acceptance
+
+### Current state
+
+- Steps 1–5 are implemented on `master` on top of `9448018`. This entry
+  accompanies the implementation commit. OpenShop and its independent evaluator
+  had clean working trees when checked and were left untouched.
+
+### Completed
+
+- D021 requires source-based discovery before implementation and acceptance.
+  MCP instructions, the policy and DDC guides, and readiness expose the gates.
+  Readiness still reports caller evidence and does not certify DDC.
+- Acceptance v2 validates the source-evidence profile before creating an
+  adapter. Shared scenarios exercise pre-authorization, delayed-capture
+  post-authorization, and immediate-capture post-authorization. Unsupported
+  workflows are skipped. Provider evidence checks evaluation traffic and
+  authorization/capture ordering, actual payment payloads, operation attempts
+  and confirmed payment effects. Order-scoped operations receive an attempt ID.
+- Separate DDC scenarios require two fresh sessions with correlated collection,
+  checkout handoff, evaluation and Sandbox device attachment, plus missing-ID
+  and failed-collection cases. The reference is labeled synthetic and cannot
+  satisfy a merchant DDC verdict. Reports omit raw browser and order IDs.
+
+### Verification
+
+- `npm run build` and `npm run typecheck` passed.
+- `npm test` passed 259 tests across 24 files.
+- `npm run test:acceptance -- --reference` passed 104 scenarios, with one
+  applicable-rule skip. A capture failure after evaluation is inapplicable to
+  the immediate-capture flow.
+- `npm run lint`, formatting checks for changed files, and `git diff --check`
+  passed. Checks ran on Node v26.3.0 / npm 12.2.2, below this repo's documented
+  Node v26.13.0 minimum.
+- Steps 6–7, actual browser/Sandbox DDC, deployed checkout and real provider
+  webhook verification were not run in this change.
+
+### Next steps
+
+1. Review v2. The unmodified OpenShop evaluator uses the v1 CLI, profiles,
+   observations, and result joins. A v2 run needs an updated adapter and report
+   consumer with source discovery, payment-request chronology, operation
+   counts and browser-to-Sandbox DDC evidence. The v1 reruns below do not cover
+   these gates. Actual reviewer event ID/timestamp format and the transient
+   reporting-evidence classification remain open from the prior handoff.
+2. Re-run the unintegrated baseline (step 6) and existing integrated app
+   (step 7) with a common pinned **v1** suite and evaluator. Run this from the
+   current MCP repository on the Mac. Detached worktrees and reports go to a
+   fresh temporary directory. The baseline used `7c8d23c` originally, whose
+   acceptance sources and package configuration are identical to `993a731`.
+
+```sh
+mcp_repo=$(pwd -P)
+openshop_repo="$mcp_repo/../openshop/OpenShop"
+evaluator_repo="$mcp_repo/../openshop/openshop-kount-evaluator"
+reruns=$(mktemp -d /tmp/kount-evaluator-reruns-XXXXXX)
+
+git -C "$mcp_repo" worktree add --detach "$reruns/suite-v1" 993a731
+git -C "$evaluator_repo" worktree add --detach "$reruns/evaluator" e9454fa
+git -C "$openshop_repo" worktree add --detach "$reruns/baseline" f65cf3c
+git -C "$openshop_repo" worktree add --detach "$reruns/integrated" b6e78dd
+
+npm --prefix "$reruns/suite-v1" ci
+npm --prefix "$reruns/evaluator" ci
+npm --prefix "$reruns/baseline" ci
+npm --prefix "$reruns/integrated" ci
+
+node "$reruns/evaluator/scripts/evaluate.mjs" \
+  --app "$reruns/baseline" --suite "$reruns/suite-v1" \
+  --profile "$reruns/evaluator/profiles/openshop-baseline.json" \
+  --out "$reruns/reports" --label baseline-120401
+
+node "$reruns/evaluator/scripts/evaluate.mjs" \
+  --app "$reruns/integrated" --suite "$reruns/suite-v1" \
+  --profile "$reruns/evaluator/profiles/run-120401.json" \
+  --out "$reruns/reports" --label integrated-120401
+```
+
+Use `evaluation-report.json` and `runner-report.json` under each label.
+Baseline behavioral failures are expected. Keep the v1 reports alongside later
+v2 results so the difference in scenario coverage remains visible.
+
 ## 2026-12-04 21:15 UTC-07:00 — Claude Code — First integrated OpenShop acceptance run (run 120401)
 
 ### Current state

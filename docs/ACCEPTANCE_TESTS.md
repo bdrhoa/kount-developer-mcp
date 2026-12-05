@@ -10,15 +10,18 @@ controlled providers' recorded requests and confirmed payment effects.
 ```sh
 # Exercises the harness against a synthetic model; no network or credentials.
 npm run test:acceptance -- --reference
-# Runs a trusted, locally implemented merchant adapter.
-npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs
-# Write a new private JSON report; an existing file is never overwritten.
-npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs --output /tmp/new-report.json
+# Runs a trusted, local adapter using the source-based discovery profile.
+npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs --profile /absolute/path/discovery.json
+# Add --output /tmp/new-report.json to write a private report.
 ```
 
-Exit status is zero only when every scenario passes; adapter, setup, observation,
-assertion and cleanup failures fail the run. Output includes a versioned JSON
-report, individual scenario outcomes, observed values, and the failing stage/field.
+A run exits zero when every applicable scenario passes. Results are identified by
+`workflow` and `id`. Unsupported workflows and inapplicable scenarios are
+`skipped`. An observed mismatch or adapter error is `failed`. An unmet
+verification prerequisite is `blocked` and incomplete evidence is
+`unverified`. Discovery must be confirmed before the runner loads the adapter.
+The report includes the suite version, discovery and evidence mode, and each
+scenario's outcomes, observed values, and failure stage or field.
 Arbitrary exception text and unknown observation properties are excluded. Only
 suite-owned synthetic device identifiers are accepted. Never put real secrets or
 customer data in an adapter or its logs. An adapter is executable trusted code;
@@ -28,6 +31,46 @@ these checks cannot prevent its own output or side effects.
 in-memory model, not a merchant implementation, HTTP server, signature verifier,
 payment SDK, retry library, or Sandbox integration. Never use its pass as evidence
 that Kount or a checkout works. The runner itself makes no provider calls.
+
+## Discover the authorization workflow
+
+Before planning the integration or writing scenarios, trace the real entry
+points from checkout through payment authorization, capture, order persistence,
+asynchronous processing and fulfillment. Identify where DDC can run before
+checkout or a provider redirect. Confirm whether the authorization result is
+available at evaluation time and whether authorization and capture can be
+separated. Prefer pre-authorization where the application supports it.
+
+Save the reviewed findings in a v2 JSON profile. Each supported workflow entry
+has a `workflow` and an `evidence` object with these keys:
+
+| Evidence key            | Finding to record                                                      |
+| ----------------------- | ---------------------------------------------------------------------- |
+| `checkout`              | Checkout entry point and path selection                                |
+| `authorization`         | Provider call or event and when its result becomes available           |
+| `capture`               | Capture trigger and whether it can be deferred                         |
+| `orderState`            | Order creation and payment and fraud state transitions                 |
+| `webhooks`              | Existing processors and relevant asynchronous work or observed absence |
+| `fulfillment`           | Hold and release point                                                 |
+| `deviceCollectionEntry` | Browser or app initialization point and earliest checkout handoff      |
+
+Each evidence value is an object of the form
+`{"path":"src/checkout.ts","locator":"createSession","finding":"Creates an authorization-only payment."}`.
+The profile envelope is
+`{"profileVersion":2,"discovery":"confirmed","workflows":[...]}`.
+Use one entry for each supported workflow type:
+
+| Workflow                 | Evaluate Order                                                 | DECLINE                | REVIEW                      |
+| ------------------------ | -------------------------------------------------------------- | ---------------------- | --------------------------- |
+| `pre`                    | Before authorization, omit auth result                         | Prevent authorization  | Authorize, capture and hold |
+| `post_delayed_capture`   | After authorization, report known result                       | Cancel without capture | Capture once and hold       |
+| `post_immediate_capture` | After authorization and immediate capture, report known result | Refund and hold        | Hold the existing capture   |
+
+If the source leaves timing or applicability unclear, use
+`{"profileVersion":2,"discovery":"unresolved","questions":["Where does capture occur?"]}`
+and resolve the open questions before running acceptance. The runner validates
+the shape and completeness of the profile. The evaluator author must verify the
+findings against the pinned application source.
 
 ## Implement an adapter
 
@@ -45,9 +88,13 @@ provider ledgers, token cache and virtual clock. Provisioning failures are label
 `setup` and never counted as integration passes. A failed factory must clean up
 its own partially allocated resources. Dispose must release all owned resources.
 
-- `setup`: configure synthetic provider responses, authorization flow, failure
-  injection and settings. `flow: post` means evaluation after authorization but
-  before capture. The baseline must already support a working checkout.
+- `setup`: configure synthetic provider responses, failure injection and
+  settings for the selected `workflow`. `flow` is the coarse `pre` or `post`
+  label. For post checkout cases, create the authorized (or already captured)
+  state and defer screening triggers until `checkout`. For operation cases,
+  provision any necessary order context and reset the observation ledgers after
+  provisioning. Exercise the application's existing configuration channel for
+  retry, fallback and total deadline settings.
 - `checkout`: invoke the actual checkout for the specified stable attempt ID.
   Repeating it means redelivery of the same attempt, not another purchase.
 - `reviewer`: deliver a signed, correlated reviewer event through the application's
@@ -56,9 +103,10 @@ its own partially allocated resources. Dispose must release all owned resources.
   Do not pass this variant as a trusted validation result to application code.
   Use the real supported signing format with test keys. No-op/rejected deliveries
   followed by valid delivery with the same ID test deduplication poisoning.
-- `executeOperation`: invoke the named client token/data-only/read/update/reversal
-  path with the configured permanent provider failure. Observe failure rather
-  than a fabricated approval or successful update.
+- `executeOperation(operation, { attemptId })`: resolve the fixture's order
+  from the attempt when the operation requires one. Invoke the actual token,
+  data-only, read, update or reversal path with the configured permanent
+  provider failure. Count the attempted operation at the provider boundary.
 - `restart`: actually replace/restart the merchant process while retaining its
   durable storage. Keeping an in-memory object alive is insufficient in a real adapter.
 - `recover`: restore the reporting provider and execute the independently scheduled
@@ -67,8 +115,15 @@ its own partially allocated resources. Dispose must release all owned resources.
   Captures count **confirmed** successful captures; refunds count refund requests
   (including pending/failed requests). `payment: refunded` requires provider
   confirmation. Evaluate attempts and refreshes come from provider request records.
-  Device ID/type/token presence come from the actual outgoing order payload.
-  `reporting: confirmed` requires provider confirmation, never a webhook HTTP 200.
+  For each evaluation request, record the provider's payment state and count
+  authorization attempts at the time of the request, including failed ones.
+  Classify the authorization outcome in the actual evaluation payload. Device ID, payment
+  type and token presence come from the outgoing evaluation payload.
+  `paymentType: null` represents absence of that payload. Explicit payload
+  `payment.type: NONE` has its own value.
+  `reporting: confirmed` requires provider acknowledgment of the relevant payment
+  update for the scenario order. An HTTP 200 from the application's webhook
+  handler is insufficient.
   Do not synthesize expected values from setup or use MCP readiness declarations.
 
 Inject time at the provider/client clock boundary. `attemptTimesMs` records relative
@@ -82,10 +137,32 @@ unknown outcome and no automatic replay during restart/redelivery. The scenario
 requires preserving uncertainty and blocking fulfillment while unresolved. It
 makes no assertion of server-side idempotency or merchant-ID lookup support.
 
+## Verify device data collection
+
+Implement `verifyDeviceCollection(case, workflow)` to provision its own fresh
+test state and exercise the actual client. The `success` case uses two fresh
+client sessions, covers navigation and eligible direct entry, and observes SDK
+completion before evaluation. For each session, read the identifier at the
+browser or app, checkout handoff and provider request boundaries. Check the
+corresponding synthetic Sandbox order for its attached device. In merchant
+evidence, `origin: browser_sandbox` represents these actual observations. The
+reference adapter labels every synthetic observation `reference`.
+
+The `missing` and `failed` cases exercise a missing identifier and a collection
+failure respectively, using the real client and its configured wait deadline.
+Verify the application either safely stops or sends the evaluation without a
+device identifier according to its documented policy. A blocked path must
+surface its reason, and degraded evaluation must avoid fabricated, stale or
+cross-session identifiers. Report these observations through
+`handledSafely`. Use `not_implemented`, `blocked` or `unverified` when applicable.
+The runner compares IDs privately and reports only the scenario verdict.
+The standalone `device-mapping` synthetic fixture checks server-side forwarding.
+
 ## Executable coverage
 
-- APPROVE captures and permits fulfillment; pre-authorization DECLINE does not
-  charge; post-authorization DECLINE cancels the existing authorization.
+- APPROVE captures and permits fulfillment. DECLINE prevents authorization,
+  cancels an existing authorization or refunds an existing capture according to
+  the selected workflow.
 - REVIEW captures and blocks fulfillment; approval never captures twice; decline
   refunds; pending/failed refunds never masquerade as confirmed refunds.
 - Capture failure blocks fulfillment, including a subsequent reviewer approval.
@@ -95,24 +172,27 @@ makes no assertion of server-side idempotency or merchant-ID lookup support.
   APPROVE/DECLINE fallback, token refresh, Retry-After and deadline exhaustion.
 - Non-evaluation failures cannot become approvals.
 - Unknown POST outcome survives restart; pending reporting recovers independently.
-- Synthetic device-session mapping; persistent token, partial card, absent identity
-  and nonpersistent token mapping (no raw PAN or real tokens).
+- Device SDK completion, session freshness, correlation and Sandbox attachment
+  with a browser-capable adapter. Synthetic device-session mapping and
+  persistent token, partial card, absent identity and nonpersistent token checks.
 
 ## Scope and evidence limits
 
 The suite is a versioned acceptance baseline, not exhaustive policy certification.
 It does **not yet execute** barrier-controlled concurrency/crash schedules from
-`reliability-fixtures.ts`, early/stale refund callbacks, browser DDC collection or
-returned device verification, KHASH conformance, full payload schema/mapping
+`reliability-fixtures.ts`, early/stale refund callbacks, separate issuer refusal
+and capture failure before immediate-capture evaluation, KHASH conformance, full
+payload schema/mapping
 coverage, environment/UI configuration, real cryptographic boundary cases,
 backoff jitter distributions, HTTP-date Retry-After, full authentication/deadline
 accounting, or deployed scheduler verification. Existing MCP unit/contract tests
 remain separate. A pass must not erase these untested requirements.
 
-No merchant adapter or live Sandbox suite ships in this change. Real provider
-contract checks require a separately implemented adapter and authorized synthetic
-Sandbox setup; deterministic tests and Sandbox observations must be reported
-separately. These tests do not enable new MCP network operations or production use.
+The runner ships with the synthetic reference adapter. Browser and live Sandbox
+checks require a merchant adapter and an authorized, synthetic Sandbox setup.
+Through the CLI, v2 expects a discovery profile and v2 evidence fields. A v1
+adapter or report consumer needs an explicit migration. The OpenShop v1 evaluator
+can reproduce its original runs against the pinned v1 suite in `HANDOFF.md`.
 
 For experiments, keep the evaluator and provider controls outside the integration
 agent's writable workspace; preserve the suite commit, adapter commit, application

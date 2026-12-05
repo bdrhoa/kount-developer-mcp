@@ -288,7 +288,7 @@ export const checklist: {
   {
     id: 'device_data_collection',
     description:
-      'DDC runs on eligible checkout entry paths, creates a fresh ID for each browser session, and attaches device data to the evaluated order, or the documented exclusion flow is justified.',
+      'DDC runs on eligible checkout entry paths, creates a fresh ID for each browser session, and attaches device data to the evaluated order. Document vendor exclusion separately for ineligible paths.',
     sourceIds: ['integration'],
     kind: 'documented_requirement',
   },

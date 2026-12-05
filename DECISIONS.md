@@ -280,9 +280,22 @@ with a link to their replacement.
   (for example, hosted Stripe Checkout), pre-authorization scenarios are reported
   as skipped (not applicable), neither passed nor failed. They are excluded from
   the verdict.
-- **Current implementation:** the evaluator's `evaluate.mjs`
-  (`skipped_flow_not_supported`, evaluator commit `e9454fa`). This repo's runner
-  still reports them as failed; changing it is an open proposal (HANDOFF
-  2026-12-04 21:15).
+- **Implementation:** the v1 evaluator's `evaluate.mjs`
+  (`skipped_flow_not_supported`, evaluator commit `e9454fa`). The v2 MCP runner
+  applies this rule to its own results using the declared workflows.
 - **Limits:** A skipped scenario is untested, not conformant. Post-authorization
   coverage of the skipped behaviours needs post-flow scenarios.
+
+## D021 — Source-based discovery and mandatory device collection verification
+
+- **Date:** 2026-12-04
+- **Status:** Accepted; extends D006, D018 and D020.
+- **Authority:** Brad requested implementation of steps 1–5 from Improve MCP
+  Authorization Workflows.
+- **Decision:** Require a source-based discovery profile before deciding which
+  merchant acceptance scenarios to execute. Exercise pre-authorization,
+  post-authorization before capture and post-authorization after immediate
+  capture as applicable. Require DDC implementation for eligible checkout paths
+  and independent browser-to-Sandbox evidence before passing merchant acceptance.
+- **Scope:** Kount Developer MCP changes. Preserve the existing OpenShop
+  implementation and evaluator for later reruns.

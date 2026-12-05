@@ -5,6 +5,24 @@ These are maintainer-requested instructions for applications consuming this MCP
 It does not deploy a webhook, run a queue, hash PAN, capture money or issue refunds.
 Only `authenticate_sandbox` makes a network call; network scope remains Sandbox.
 
+## Authorization workflow discovery and DDC
+
+Before generating requirements or acceptance scenarios, trace checkout entry
+points, authorization, capture, order state, asynchronous/webhook paths,
+fulfillment controls and eligible DDC entry points in the target source. Record
+source locations and findings in the [acceptance profile](ACCEPTANCE_TESTS.md).
+Prefer pre-authorization when supported. When evaluation must follow
+authorization, establish whether capture is deferred or immediate. On DECLINE,
+cancel an existing authorization or refund an already captured payment. Hold
+fulfillment until the applicable payment and decision gates permit release.
+
+Implement DDC before declaring the integration complete. Verify the SDK in a real
+client, including direct entry and fresh sessions, and trace each identifier to
+the evaluation payload and its associated Sandbox device result. Exercise
+missing identifiers and failed collection. Source review and a synthetic test of
+server-side forwarding provide implementation evidence. Browser-to-Sandbox
+verification also requires successful runtime collection and correlation.
+
 ## Required merchant behavior
 
 - Always implement the webhook processor and disclose its actual HTTPS endpoint

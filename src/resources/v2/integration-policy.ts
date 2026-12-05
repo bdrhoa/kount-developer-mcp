@@ -1,3 +1,4 @@
+import { authorizationDiscovery, deviceCollectionGate } from './implementation-gates.js';
 import { clientEnvironmentConfiguration } from './environment.js';
 import { paymentPolicy } from './payment-policy.js';
 import { webhookPolicy } from './webhook-policy.js';
@@ -5,6 +6,8 @@ import { webhookPolicy } from './webhook-policy.js';
 export const integrationPolicy = {
   authority: 'maintainer_requested',
   scope: 'General Kount merchant integrations; implemented by the consuming application.',
+  authorizationDiscovery,
+  deviceCollection: deviceCollectionGate,
   payment: paymentPolicy,
   review: {
     capture:

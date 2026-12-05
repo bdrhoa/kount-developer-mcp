@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { referenceProfile } from '../../src/acceptance/reference.js';
 
 const cli = ['--import', 'tsx', 'src/acceptance/cli.ts'];
 describe('acceptance CLI', () => {
@@ -34,15 +35,33 @@ export function createAdapter() { return new class extends ReferenceMerchant {
   async checkout() { throw new Error('SECRET-do-not-print'); }
 }(); }`,
     );
-    const result = spawnSync(process.execPath, [...cli, '--adapter', adapter], {
-      encoding: 'utf8',
-    });
+    const profile = join(folder, 'profile.json');
+    writeFileSync(profile, JSON.stringify(referenceProfile));
+    const result = spawnSync(
+      process.execPath,
+      [...cli, '--adapter', adapter, '--profile', profile],
+      {
+        encoding: 'utf8',
+      },
+    );
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout).mode).toBe('merchant_adapter');
     expect(
       JSON.parse(result.stdout).results.some((r: { status: string }) => r.status === 'failed'),
     ).toBe(true);
     expect(result.stdout + result.stderr).not.toContain('SECRET');
+  });
+
+  it('reports a missing discovery profile before loading adapter code', () => {
+    const result = spawnSync(process.execPath, [...cli, '--adapter', '/missing/adapter.mjs'], {
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      status: 'blocked',
+      discovery: 'missing',
+      results: [],
+    });
   });
 
   it('fails rather than silently running the reference when no adapter is selected', () => {

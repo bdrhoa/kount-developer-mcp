@@ -1,3 +1,4 @@
+import { acceptanceProfile } from '../acceptance/profile.js';
 import { providerDelivery, assessProviderDelivery } from './provider-delivery.js';
 import { reliabilityEvidence, assessReliability } from './reliability-evidence.js';
 import { mappingCoverage, assessMappingCoverage } from './mapping-coverage.js';
@@ -30,6 +31,7 @@ export const readinessInput = z.strictObject({
   hostedCheckout: hostedCheckoutEvidence.optional(),
   reporting: reportingEvidence.optional(),
   integrationEvidence: integrationEvidence.optional(),
+  authorizationDiscovery: acceptanceProfile.optional(),
   capabilities: z.array(z.enum(capabilities)).max(50),
   evidence: z
     .partialRecord(
@@ -105,6 +107,21 @@ export function checkIntegrationReadiness(
     manual,
     configuration,
     integrationPolicy,
+    implementationGates: {
+      authorizationDiscovery: {
+        status:
+          input.authorizationDiscovery?.discovery === 'confirmed'
+            ? 'source_evidence_reported'
+            : 'blocked',
+        evidence: 'caller_reported_only',
+        requirement: integrationPolicy.authorizationDiscovery.instruction,
+      },
+      deviceCollection: {
+        status: 'unverified',
+        required: true,
+        requirement: integrationPolicy.deviceCollection.completion,
+      },
+    },
     ...(input.integrationEvidence
       ? { integrationEvidence: assessIntegrationEvidence(input.integrationEvidence) }
       : {}),

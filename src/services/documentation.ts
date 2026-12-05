@@ -1,3 +1,7 @@
+import {
+  authorizationDiscovery,
+  deviceCollectionGate,
+} from '../resources/v2/implementation-gates.js';
 import { reliabilityFixtures } from '../resources/v2/reliability-fixtures.js';
 import { webhookPolicy } from '../resources/v2/webhook-policy.js';
 import { responseFixtures } from '../resources/v2/response-fixtures.js';
@@ -50,6 +54,10 @@ export class DocumentationService {
       guidancePrecedence,
       policyTopic: 'policy',
       ...(topic === 'policy' ? { integrationPolicy, reliabilityFixtures } : {}),
+      ...(['overview', 'order_evaluation', 'authorization_updates'].includes(topic)
+        ? { authorizationDiscovery }
+        : {}),
+      ...(topic === 'device_data_collection' ? { deviceCollectionGate } : {}),
       ...(topic === 'webhooks' ? { webhookPolicy, reliabilityFixtures } : {}),
       ...(topic === 'authorization_updates' ? { reportingRecovery, reliabilityFixtures } : {}),
       ...(topic === 'order_evaluation' ? { responseFixtures } : {}),

@@ -76,6 +76,27 @@ describe('readiness is a self assessment', () => {
 });
 
 describe('general merchant integration policy', () => {
+  it('requires lifecycle discovery and DDC without treating caller claims as verification', () => {
+    const docs = new DocumentationService();
+    expect(docs.get('overview')).toMatchObject({
+      authorizationDiscovery: {
+        required: true,
+        workflows: { post_immediate_capture: expect.any(String) },
+      },
+    });
+    expect(docs.get('device_data_collection')).toMatchObject({
+      deviceCollectionGate: { required: true },
+    });
+    expect(
+      checkIntegrationReadiness({
+        capabilities: ['device_data_collection'],
+        evidence: { device_data_collection: 'sandbox_observed' },
+      }).implementationGates,
+    ).toMatchObject({
+      authorizationDiscovery: { status: 'blocked' },
+      deviceCollection: { status: 'unverified', required: true },
+    });
+  });
   it('delivers client retry and fallback instructions through the policy topic', () => {
     const result = new DocumentationService().get('policy');
     if (result.status !== 'available') throw new Error('Missing guidance');

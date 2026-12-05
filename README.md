@@ -263,6 +263,17 @@ guide and generated examples return `integrationPolicy` as structured
 contract assertions. Error diagnostics include operation-specific retry and
 fallback guidance; readiness exposes the same policy.
 
+Before planning an integration, inspect the target checkout source and record
+authorization and capture timing, order state, webhook processing, device entry
+points and fulfillment controls. Use the source-based discovery profile to select
+pre-authorization, post-authorization before capture or post-authorization after
+immediate capture. Resolve ambiguous timing before starting implementation or
+acceptance. Implement DDC on eligible customer entry paths and verify SDK
+collection, fresh session IDs, end-to-end correlation, Sandbox device attachment
+and missing or failed collection handling. The v2 acceptance runner requires
+the profile and DDC evidence for a merchant pass. See the
+[acceptance adapter and profile documentation](docs/ACCEPTANCE_TESTS.md).
+
 Always create the consuming application's Kount webhook processor and expose its
 actual HTTPS URL to the user. Show the URL display-only in an existing configuration
 screen; creating a new UI is not required. Route existence, endpoint registration,
