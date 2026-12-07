@@ -4,6 +4,153 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-07 15:03 UTC-07:00 — Claude Code — v2 OpenShop evaluator and baseline run 120701
+
+### Current state
+- Goal: an independent OpenShop `MerchantAdapter` for acceptance suite v2
+  (D018, D020, D021), run against an unintegrated OpenShop baseline. Kount is
+  not implemented in OpenShop.
+- This repo was only read. The suite ran unmodified at `7d2f35e` (clean tree).
+  This entry is the only change here.
+- OpenShop: branch `poc/kount-run-120701` from `main` at `f65cf3c`, pushed,
+  with no commits of its own. `npm run clone -- kount-poc-base
+  kount-poc-run-120701` deployed Worker version `5d9bae0b…`. The deploy's
+  rebuild of tracked `dist/` was restored, so the tree is clean.
+- New evaluator, written from scratch: `../openshop/openshop-kount-evaluator-v2`
+  (private GitHub `bdrhoa/openshop-kount-evaluator-v2`). `main` is at
+  `97830b2`; the reported runs used `c93601f`. The v1 evaluator
+  (`../openshop/openshop-kount-evaluator`) is untouched, so v1 reruns remain
+  possible.
+
+### Completed (evaluator repo; no suite or OpenShop changes)
+- `scripts/evaluate.mjs` records these stages separately: manifest,
+  provisioning, ordinary checkout and capability probes, acceptance (this
+  suite's CLI, unmodified), and a join of runner results with the adapter's
+  classified sidecar. Its exit code is 0 on pass, 1 on acceptance failure and
+  2 on provisioning failure.
+- Real application interfaces:
+  - The app's own Vite and wrangler build the storefront and worker into the
+    evaluator's run directory. Each run checks that the app tree is unchanged.
+  - The app's own Miniflare runs workerd with persisted KV/R2/D1/DO state.
+  - Headless Chrome drives `/products/:id` → Buy Now →
+    `create-cart-checkout-session` → a hosted payment page → `/success`.
+  - `restart()` replaces the workerd process; both PIDs are recorded.
+  - `recover()` runs the worker's own `scheduled()` handler or a bound route.
+    workerd's `outcome: "exception"` counts as a failure.
+- Deterministic doubles sit at the outbound-fetch boundary:
+  - A Stripe double covers Checkout, PaymentIntents, refunds and signed
+    events.
+  - A Kount double covers the token endpoint, Evaluate/data-only POST, PATCH,
+    GET and `PATCH /commerce/v2/orders:batchUpdateReversals` (paths from the
+    pinned schema), and signs reviewer events with RSA-PSS (salt 32).
+  - Every other host is blocked and recorded, including production Kount.
+  - Each scenario gets fresh keys, a fresh webhook key pair, a fresh admin
+    password and fresh state.
+- Observations:
+  - Payment, captures, refunds and authorization fields come from provider
+    ledgers.
+  - Evaluation chronology, payload type, token, device id, refreshes and
+    reporting come from the Kount double's request records.
+  - Fulfillment, review and decision source come from the app's admin views,
+    named in a per-integration bindings file
+    (`profiles/bindings/*.json`). Bindings map names and never encode
+    outcomes.
+- Failures are classified as `behavioral_assertion`, `provisioning`,
+  `missing_route`, `unsupported_operation`, `unsupported_setting`,
+  `unsupported_input`, the DDC verdicts, or `adapter_error`. The runner only
+  reports a stage and field, so the sidecar supplies the class.
+- DDC:
+  - `not_implemented` when the browser sessions show no collector traffic and
+    no handoff or evaluation device id.
+  - `blocked` when collection traffic exists, because browser-to-Sandbox
+    attachment is outside this task's authorization.
+- Artifacts:
+  - `profiles/discovery/openshop-baseline.json`: source-based, declares
+    `post_immediate_capture` only.
+  - `manifests/baseline-run-120701.json`: pins, lockfile hashes and clone
+    isolation findings.
+  - `reports/baseline-run-120701/BASELINE_REPORT.md`, plus the repeat and
+    all-workflow negative-control reports.
+  - `README.md`: commands, controls, evidence sources, limits, and how to bind
+    another integration checkout.
+
+### Verification
+- `node --import tsx src/acceptance/cli.ts --reference`: 104 passed, 1 skipped.
+- Evaluator self-tests (`npm test`): 10/10. They cover the doubles' signing,
+  transport scripts, provider chronology, capture and refund effects, egress
+  blocking and config sanitizing.
+- Baseline run 120701, on Node v26.3.0, Chrome 159 and workerd 1.20251008.0:
+  - provisioning passed, and the ordinary checkout passed 7/7, including a
+    real restart;
+  - acceptance had **34 failed and 71 skipped**:
+    - 21 `behavioral_assertion`, all on `fulfillmentAllowed: true` at the
+      first check (the paid order is immediately fulfillable, with no hold);
+    - 5 `unsupported_operation`;
+    - 4 `unsupported_setting` (no retry, fallback or deadline channel);
+    - 1 `unsupported_input` (device id);
+    - 3 `device_collection_not_implemented`;
+    - 0 provisioning, missing-route or adapter errors.
+- A repeat run was identical per scenario (105/105) and had the same bundle
+  hash.
+- Negative control declaring all three workflows (labelled as such):
+  - `pre` fails on `evaluationAttempts`;
+  - `post_delayed_capture` fails on `payment: captured`, because capture
+    cannot be deferred;
+  - one `missing_route`, from `capture-failure` reaching `reviewer()`.
+- Probes: no Kount traffic. Webhook paths return 404. `scheduled()` is
+  missing, although the site deploys a `*/5` cron.
+- Fixed in the evaluator: Miniflare's pooled `dispatchFetch` intermittently
+  hit sockets that workerd had closed (EPIPE/ECONNRESET). Requests now use a
+  fresh `Connection: close` connection, with no retries, to avoid double
+  delivery.
+- Not verified:
+  - any Kount-integrated OpenShop through the v2 adapter, so the webhook,
+    operation, reporting and recovery paths have run only against the doubles;
+  - the Cart and ProductCard checkout paths;
+  - live Sandbox, a deployed instance and real payments.
+
+### Decisions and open questions
+- No new decision. Proposals for this suite (evidence in the baseline report):
+  1. The first `post_*` check (`fulfillmentAllowed: false`) stops 21/21
+     baseline scenarios before `checkout()`. That is correct, but it hides
+     which later behaviors are missing. Consider reporting the remaining
+     expectations or absent surfaces separately.
+  2. Operation scenarios expect `captures: 0` and `fulfillmentAllowed: false`
+     with `decision: APPROVE`, yet order-scoped operations need an order. The
+     adapter holds screening on a provisioned purchase and windows the ledgers
+     afterwards. The intended order context should be specified.
+  3. `reporting-restart` expects `pending` after a successful evaluation even
+     for immediate capture. So `confirmed` must mean an acknowledged
+     payment-update PATCH, not the evaluation POST. State this in the contract.
+  4. `Setup.deviceSessionId` requires an app-provided client seam. Without
+     one, the result is `unsupported_input`.
+  5. Merchant DDC requires `browser_sandbox` evidence. Under a no-Sandbox rule
+     an integrated app can only get `blocked`. A DDC Sandbox run needs
+     explicit authorization.
+  6. Still open: the reviewer event id and timestamp format, and
+     `Order.StatusChange` vs Order Update, against a real delivery.
+- Clone isolation for deployed runs:
+  - shared: the Stripe test account and key in `developer:settings`, so admin
+    orders list every run's sessions; the admin password hash; the Kount
+    Sandbox tenant;
+  - the clone reads `kount-poc-base` live, so later base changes alter later
+    clones;
+  - deploy overwrites the root `wrangler.toml` and rebuilds the tracked
+    `dist/`;
+  - the clone script neither creates nor copies DO/D1 state;
+  - the local evaluation shares none of this.
+
+### Next steps
+1. After an integration lands on `poc/kount-run-120701`, write a new discovery
+   profile from its source and a bindings file in the v2 evaluator. Then run:
+   `node scripts/evaluate.mjs --app <checkout> --suite <this repo> --profile
+   … --bindings … --wrangler-config … --label <run>`.
+2. Decide proposals 1–6 above, as decisions after D021 where accepted.
+3. Optionally rerun the v1 integrated build (`b6e78dd`) through the v2
+   evaluator, with bindings from the 120401 entry, as a positive control.
+4. Sandbox DDC and provider-delivery verification remain outstanding and need
+   explicit authorization.
+
 ## 2026-12-04 21:38 UTC-07:00 — Codex — Authorization discovery and DDC acceptance
 
 ### Current state
