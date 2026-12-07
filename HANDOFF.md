@@ -4,6 +4,30 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-07 15:09 UTC-07:00 — Codex — v2 evaluator review and implementation POC recommendation
+
+### Current state
+- Reviewed evaluator `97830b2`, recorded baseline runs at `c93601f`, MCP suite `7d2f35e`, and OpenShop branch `poc/kount-run-120701` at baseline `f65cf3c`. All three checkouts were clean at review start. This entry is the only change; no commit or push.
+
+### Completed
+- Recommend proceeding with a local implementation POC. Keep the evaluator independent and use fresh discovery and bindings from the implementation source. Keep `post_immediate_capture` if hosted Checkout continues to capture automatically. The old integration at `b6e78dd` is a partial positive control for `post_delayed_capture`.
+- `src/adapter.mjs` derives fulfillment eligibility from order and queue reads. Add an independent check that the real fulfillment mutation rejects unscreened and held orders and succeeds after release. Baseline OpenShop's mutation writes fulfillment directly, so a queue filter alone cannot establish the gate.
+- `device.injection` is checked in `src/adapter.mjs` but never consumed by `purchase()` or `Shopper`. Bind and actually drive an existing client handoff, or report `unsupported_input`. Separately expand browser coverage to Cart and ProductCard before claiming all eligible entry paths.
+- `src/world/kount-double.mjs` accepts alternative OAuth credentials and ignores grant and scope. It also classifies a PATCH containing payment identity alone as confirmed reporting. Tighten both checks before treating the corresponding local results as acceptance evidence.
+
+### Verification
+- Compared committed baseline and repeat JSON: all 105 scenario statuses, categories, reasons and first failure fields match (34 failed, 71 skipped). The all-workflows control reports 104 failures and one skip.
+- `node --import tsx src/acceptance/cli.ts --reference`: 104 passed, one skipped. The npm wrapper hit an IPC `listen EPERM` in this session; the direct invocation bypassed it.
+- Evaluator `npm test`: two passed and eight stopped at loopback `listen EPERM`. The prior handoff records 10/10 outside this sandbox. Direct, socket-free calls to the Kount double independently reproduced both permissive validations. No browser/worker run, deployed test, or live Sandbox test was attempted in this review.
+
+### Decisions and open questions
+- No new accepted decisions. Operation order context and the real Kount reviewer delivery format remain open. D021 still requires live browser-to-Sandbox device attachment evidence for merchant acceptance. The offline adapter can report `blocked`; the local result is an implementation checkpoint.
+
+### Next steps
+1. Run the local implementation POC from `poc/kount-run-120701`. Require the normal checkout, server-side fulfillment gate, decision handling, refunds and DDC across eligible paths. Pin and record app, suite and evaluator commits.
+2. Address the evaluator findings independently. If practical, run `b6e78dd` through a source-backed delayed-capture profile as a partial positive control, then evaluate the new implementation with its own profile and bindings.
+3. After separate authorization, verify Sandbox device attachment and real reviewer delivery. Keep local doubles and live evidence distinct in the report.
+
 ## 2026-12-07 15:03 UTC-07:00 — Claude Code — v2 OpenShop evaluator and baseline run 120701
 
 ### Current state
