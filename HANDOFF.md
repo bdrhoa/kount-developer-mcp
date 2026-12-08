@@ -4,6 +4,113 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-08 13:08 UTC-07:00 — Claude Code — OpenShop POC run 120701 results and MCP recommendations
+
+### Current state
+- This repo was only read. This entry is the only change; not committed.
+- OpenShop `poc/kount-run-120701` (pushed, clean) holds the Kount integration
+  built from baseline `f65cf3c` with this MCP as the main guide:
+  `519c3dc` integration, `365dd31` "Register Stripe webhook" admin button,
+  `b9cf8d9` live evidence docs, `b66774d` recovery cron in
+  `template.toml.example`/`scripts/setup.js`, `15a54d0` recovery docs.
+  Workflow `post_immediate_capture` (hosted Checkout, automatic capture).
+- Evaluator `openshop-kount-evaluator-v2` moved from the `97830b2` pin to
+  `65684bb` (pushed): new Stripe webhook registration stage (below).
+
+### Completed
+- Integration (details in OpenShop `docs/KOUNT.md` and
+  `docs/exec-plans/active/kount-payments-fraud.md`): server-side gate on the
+  real fulfill endpoint; APPROVE/REVIEW/DECLINE with provider-confirmed
+  idempotent refund; separate `webhooks/stripe.js` and `webhooks/kount.js`
+  with signature verification; DDC on product page, Cart and ProductCard,
+  handed off through Stripe session metadata; p-retry backoff, Retry-After,
+  shared deadline, token single-flight and 401 refresh; attributed fallback;
+  durable KV reporting jobs plus cron/admin recovery.
+- Live Sandbox (user-authorized, 2026-12-08, Stripe test mode): DDC to
+  `tst.kaptcha.com` returned 200 with a fresh 32-hex ID per browser session;
+  the same ID reached the Sandbox order and a device record was attached;
+  `checkout.session.completed` was processed once, Kount returned APPROVE on
+  the first attempt, and the CAPTURED status update was confirmed. Payment
+  identity sent as `type: TOKEN` with the Stripe card fingerprint.
+- The first deploy received no Stripe events: no Stripe webhook endpoint
+  existed. The user registered one through the new admin button, which
+  creates the endpoint through Stripe's API and stores its signing secret
+  server-side. Root cause and recommendations below.
+- Evaluator `65684bb`: a registration stage runs before acceptance.
+  `stripeWebhook.registration` is `admin_operation` (driven against the
+  Stripe double with a public https `SITE_URL`, no injected secret) or
+  `manual` (doc must name path, events and secret variable; listed as an
+  operator prerequisite). A bound webhook route with neither fails as
+  `not_provisioned`. The Stripe double now implements `webhook_endpoints`
+  and delivers only to enabled endpoints subscribed to the event type, and
+  scenarios use the events the app registered.
+
+### Verification
+- OpenShop at `b66774d`: `npm test -- --run` 427 passed; `harness:validate`
+  passed; lint 0 errors (13 warnings, none in changed files).
+- Evaluator `npm test`: 13/13. Registration stage against an OpenShop build
+  of the branch: `admin_operation` passed 10/10 checks (9 events subscribed);
+  `manual` with `docs/STRIPE.md` → `manual`; no registration binding →
+  `not_provisioned`. With the registered events, a real browser checkout
+  delivered only the subscribed `checkout.session.completed`.
+- Not run: full `scripts/evaluate.mjs` for run 120701 (no discovery profile
+  or bindings written yet), this suite's `--reference`, live REVIEW/DECLINE,
+  live Cart/ProductCard paths, real Kount reviewer delivery.
+
+### Decisions and open questions
+- No new decisions. Recommendations for the MCP (proposals):
+  1. **Payment-provider webhook registration is part of the integration.**
+     The server instructions say only to create the processor and show its
+     URL display-only, which reads as "registration is someone else's job".
+     `providerRegistration` (webhook-policy, CLIENT_INTEGRATION_POLICY)
+     covers verifying an existing registration, framed as inventory before
+     adding a receiver, and needs live delivery evidence. Under a no-live-call
+     task nothing told the agent to deliver the registration step. Proposed
+     instruction: when checkout depends on payment-provider webhooks, either
+     provide a way to register the endpoint (provider API from an admin
+     action, storing the signing secret server-side and never returning it)
+     or list registration as a required deploy prerequisite in the handoff;
+     display-only applies to showing the URL, not to who registers it.
+  2. **Separate deploy prerequisites from known gaps** in the integration
+     handoff: provider webhook endpoint + secret, Kount portal webhook + public
+     key, scheduler trigger, secrets. Readiness could report an unresolved
+     prerequisite when `providerDelivery` or `triggerRegistered` evidence is
+     absent, instead of only failing evidence checks.
+  3. **Scheduler trigger in tracked templates.** reporting-recovery
+     `deployment` already says regeneration must retain triggers, but it was
+     missed: the cron reached only the site config until `b66774d`. Surface
+     this in the server instructions or implementation gates.
+  4. **Synthetic buyer details for live Sandbox runs.** The hosted Checkout
+     form invites real details; in this run the operator's own name, email and
+     address reached a Sandbox order. Ask for synthetic buyer details before
+     the person pays in any live evidence run.
+  5. **Who does what in live runs.** The agent cannot enter admin passwords or
+     card numbers on a deployed host, so plan live steps (registration click,
+     payment, fulfill) as the person's actions with the agent verifying.
+  6. **Adapter contract (D018).** Provider webhook registration sits outside
+     the scenario contract; the evaluator now owns it. Decide whether the
+     suite should require adapters to report how provider webhooks are
+     registered, or record it as evaluator-owned.
+- Still open from the integration: device-session reuse conflict;
+  `riskInquiry` object vs array; timestamp pattern (timestamps omitted); item
+  quantity type; error-body shape; identifier and decision spelling; refund
+  `reason` omitted; Kount webhook event shape inferred until a real delivery;
+  KV has no compare-and-swap (Durable Object per order recommended, OpenShop
+  TD-005); fallback-decided orders are not reported to Kount.
+- Evaluator findings from the 2026-12-07 15:09 Codex entry remain open
+  (fulfillment mutation check, unused `device.injection`, permissive Kount
+  double OAuth and PATCH classification).
+
+### Next steps
+1. Decide recommendations 1–6; record accepted ones as decisions after D021
+   and update `src/server.ts`, `webhook-policy` and the policy doc.
+2. Write a source-based discovery profile and bindings for run 120701 in the
+   evaluator (registration: `admin_operation`,
+   `POST /api/admin/developer-settings/stripe-webhook`) and run
+   `scripts/evaluate.mjs` with a new label.
+3. With separate authorization: real Kount reviewer delivery, live REVIEW and
+   DECLINE, using synthetic buyer details.
+
 ## 2026-12-07 15:09 UTC-07:00 — Codex — v2 evaluator review and implementation POC recommendation
 
 ### Current state
