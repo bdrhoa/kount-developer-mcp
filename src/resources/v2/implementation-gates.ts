@@ -7,7 +7,7 @@ export const authorizationDiscovery = {
     'Authorization trigger and where its outcome becomes available',
     'Capture timing and whether authorization and capture can be separated',
     'Order creation and state transitions',
-    'Webhook handlers and asynchronous work',
+    'Authoritative server-side payment and refund outcome paths, including required webhook events, existing registration and verification setup, or the source-backed path that works without a provider webhook',
     'Fulfillment hold and release',
     'Client entry points where device collection can run before payment or redirect',
   ],

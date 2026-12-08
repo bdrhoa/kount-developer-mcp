@@ -44,15 +44,18 @@ separated. Prefer pre-authorization where the application supports it.
 Save the reviewed findings in a v2 JSON profile. Each supported workflow entry
 has a `workflow` and an `evidence` object with these keys:
 
-| Evidence key            | Finding to record                                                      |
-| ----------------------- | ---------------------------------------------------------------------- |
-| `checkout`              | Checkout entry point and path selection                                |
-| `authorization`         | Provider call or event and when its result becomes available           |
-| `capture`               | Capture trigger and whether it can be deferred                         |
-| `orderState`            | Order creation and payment and fraud state transitions                 |
-| `webhooks`              | Existing processors and relevant asynchronous work or observed absence |
-| `fulfillment`           | Hold and release point                                                 |
-| `deviceCollectionEntry` | Browser or app initialization point and earliest checkout handoff      |
+| Evidence key            | Finding to record                                                   |
+| ----------------------- | ------------------------------------------------------------------- |
+| `checkout`              | Checkout entry point and path selection                             |
+| `authorization`         | Provider call or event and when its result becomes available        |
+| `capture`               | Capture trigger and whether it can be deferred                      |
+| `orderState`            | Order creation and payment and fraud state transitions              |
+| `webhooks`              | Outcome source, required provider events and how delivery is set up |
+| `fulfillment`           | Hold and release point                                              |
+| `deviceCollectionEntry` | Browser or app initialization point and earliest checkout handoff   |
+
+If a flow works without a payment-provider webhook, cite the source that shows
+how the server learns the payment and refund outcomes.
 
 Each evidence value is an object of the form
 `{"path":"src/checkout.ts","locator":"createSession","finding":"Creates an authorization-only payment."}`.
@@ -71,6 +74,22 @@ If the source leaves timing or applicability unclear, use
 and resolve the open questions before running acceptance. The runner validates
 the shape and completeness of the profile. The evaluator author must verify the
 findings against the pinned application source.
+
+## Check payment-provider provisioning
+
+When a discovered flow depends on a payment-provider webhook, have the merchant
+evaluator check how the deployed endpoint becomes enabled before running checkout
+scenarios. Reuse the existing destination, exercise deployment or admin automation
+from a fresh environment with no endpoint or signing secret, or verify an actionable
+operator runbook and report setup as pending. If no setup path exists, report a
+provisioning failure. Verify the destination URL, account and environment,
+subscriptions and verification configuration. Configure the double to deliver
+only through the enabled subscriptions and drive a normal checkout without a
+browser return. Direct signed deliveries can still exercise handler behavior.
+Report deployed registration and live Sandbox business delivery with their own evidence.
+
+This preflight belongs in the merchant evaluator. The shared `MerchantAdapter`
+contract continues to cover portable behavior across payment workflows.
 
 ## Implement an adapter
 

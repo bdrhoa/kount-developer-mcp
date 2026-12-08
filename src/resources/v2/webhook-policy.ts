@@ -2,11 +2,29 @@ export const webhookPolicy = {
   authority: 'maintainer_requested',
   scope: 'Consuming application guidance; the MCP does not host a webhook.',
   processor:
-    'Always create the consuming application webhook processor, expose its actual HTTPS URL to the user, and show it display-only in an existing configuration screen. Do not create a UI solely for this. An unconfigured key must not remove the route; reject business events safely until configured.',
+    'Always create the consuming application Kount webhook processor, expose its actual HTTPS URL to the user, and show it display-only in an existing configuration screen. Do not create a UI solely for this. Keep the route present when the key is unconfigured and reject business events safely until configured.',
   organization:
     'When an application receives webhooks from multiple providers, put each provider’s processor in a separate, clearly named source file or module, such as webhooks/<provider>, following the project’s conventions. Keep provider-specific signature verification and event handling in that module. A shared router can delegate to these modules, and they can reuse common application services. Preserve existing endpoint URLs and registrations when moving code.',
   providerRegistration:
-    'Before adding a payment-provider webhook receiver, inventory existing routes and registered endpoints. Reuse the path or verify an intentional alias; compare exact registered/deployed URL, flow-required event subscriptions and a recent authenticated business delivery through the handler to a correlated real Sandbox evaluation. Use readiness providerDelivery evidence; route existence, mocks and unsigned probes are insufficient.',
+    'Trace the authoritative server-side payment and refund outcomes for each checkout path. When a flow depends on payment-provider webhook delivery, the implementation must include a provisioning path: reuse a verified existing registration, supply deployment automation or an authorized admin operation, or document an actionable operator step as a required deploy prerequisite. Inventory existing routes and registrations before adding one. A displayed URL and a receiver alone leave provisioning open. Where a flow needs no payment-provider webhook, record the source-backed outcome path and its coverage.',
+  provisioning: [
+    'For each required destination, record the exact deployed public HTTPS URL, provider account/environment, enabled event subscriptions selected from the flow, verification setting name and storage location, setup method, and owner. Inventory Kount portal registration and its public key independently.',
+    'For automated registration, scope changes to owned endpoints and the intended account/environment. Verify retries converge without duplicate active endpoints, recover from partial setup, and keep signing secrets in protected server-side storage. Return only non-secret status. A registration action can coexist with a display-only URL.',
+    'In local acceptance, verify automated provisioning against the provider double without pre-seeding a working endpoint or signing secret. For an operator step, verify the instructions and record it as pending until executed. Deliver business events through enabled subscriptions and exercise a successful payment without relying on the shopper returning to the site.',
+  ],
+  deliveryVerification:
+    'For deployed evidence, confirm the enabled destination, matching URL and subscriptions, effective verification configuration and an authenticated business delivery. For a screening trigger, correlate it to a real Sandbox evaluation. Use readiness providerDelivery evidence and record Sandbox verification separately from implementation and deployment prerequisites.',
+  stripeCheckoutExample: {
+    appliesWhen:
+      'The Stripe Checkout flow uses webhook events to drive the server-side payment outcome and screening. Derive applicability from the actual checkout flow.',
+    instruction:
+      'Register or reuse the enabled HTTPS destination in the correct Stripe account and test/live mode. For Checkout Sessions, handle checkout.session.completed and check payment_status. Include checkout.session.async_payment_succeeded when delayed payment methods are enabled. Add failure, cancellation or refund events only when the application uses those transitions. Verify the raw body with Stripe-Signature and the signing secret for that destination.',
+    sources: [
+      'https://docs.stripe.com/checkout/fulfillment.md?ui=full-page',
+      'https://docs.stripe.com/webhooks',
+      'https://docs.stripe.com/api/webhook_endpoints/create',
+    ],
+  },
   diagnostics: {
     default:
       'Summary-only: reason codes, header presence, body byte length/hash where appropriate, normalized public-key fingerprint, environment and redacted correlation. Never emit raw bodies, signatures, PAN, bearer tokens or secrets to ordinary logs or MCP results. Base64 is reversible, not redaction.',

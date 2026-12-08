@@ -299,3 +299,20 @@ with a link to their replacement.
   and independent browser-to-Sandbox evidence before passing merchant acceptance.
 - **Scope:** Kount Developer MCP changes. Preserve the existing OpenShop
   implementation and evaluator for later reruns.
+
+## D022 — Provision required payment-provider webhooks
+
+- **Date:** 2026-12-08
+- **Status:** Accepted client implementation guidance.
+- **Authority:** Brad requested improvements from OpenShop run 120701 and asked
+  that payment-provider guidance apply according to the checkout flow. Stripe
+  examples are permitted where they help implement that flow.
+- **Decision:** Trace the authoritative payment outcome in source. When the flow
+  depends on provider webhooks, deliver a provisioning path via verified reuse,
+  automation or explicit operator setup. Track pending deployment prerequisites
+  separately from implementation gaps and observed delivery. Put required
+  recovery triggers in the effective deployment source or document externally
+  managed setup with an owner.
+- **Scope:** Provider-neutral merchant guidance with a scoped Stripe Checkout
+  example. Merchant evaluators own provisioning checks for the selected provider
+  and deployment. The reusable behavioral adapter interface stays provider-neutral.

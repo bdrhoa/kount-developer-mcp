@@ -1,9 +1,21 @@
 import { z } from 'zod';
 import { webhookUrl } from './webhook-processor.js';
+import { webhookPolicy } from '../resources/v2/webhook-policy.js';
 
 const events = z.array(z.string().regex(/^[a-zA-Z0-9_.:-]{1,100}$/)).max(100);
 const age = z.number().int().nonnegative().max(31536000000);
 export const providerDelivery = z.strictObject({
+  registration: z
+    .discriminatedUnion('required', [
+      z.strictObject({ required: z.literal(false) }),
+      z.strictObject({
+        required: z.literal(true),
+        method: z.enum(['existing', 'automation', 'operator']).optional(),
+        endpointEnabled: z.boolean().optional(),
+        verificationConfigured: z.boolean().optional(),
+      }),
+    ])
+    .optional(),
   evidenceOrigin: z.enum(['source_reviewed', 'mock_tested', 'sandbox_observed']).optional(),
   registeredUrl: webhookUrl.optional(),
   deployedUrl: webhookUrl.optional(),
@@ -50,19 +62,52 @@ export function assessProviderDelivery(input: z.infer<typeof providerDelivery> =
     evaluationCorrelatedToDelivery: check(input.evaluationCorrelatedToDelivery),
     usableKountDecision: check(input.usableKountDecision),
   };
+  const registration = input.registration;
+  const endpointEnabled = check(registration?.required ? registration.endpointEnabled : undefined);
+  const verificationConfigured = check(
+    registration?.required ? registration.verificationConfigured : undefined,
+  );
+  const provisioningChecks = [
+    checks.endpointMatch,
+    checks.subscriptions,
+    endpointEnabled,
+    verificationConfigured,
+  ];
+  const method = registration?.required ? registration.method : undefined;
+  const provisioningStatus =
+    registration?.required === false
+      ? 'not_applicable'
+      : provisioningChecks.includes('failed')
+        ? 'failed'
+        : !method
+          ? 'unresolved'
+          : input.evidenceOrigin === 'sandbox_observed' &&
+              provisioningChecks.every((value) => value === 'verified')
+            ? 'verified'
+            : 'pending_verification';
   return {
     evidence: 'caller_reported_only',
     reportedEvidence: input.evidenceOrigin ?? 'missing',
     checks,
+    registration: {
+      required: registration?.required ?? null,
+      method: method ?? null,
+      status: provisioningStatus,
+      checks: { endpointEnabled, verificationConfigured },
+    },
     missingEvents: input.requiredEvents && input.subscribedEvents ? missingEvents : null,
-    deliveryToEvaluation: Object.values(checks).includes('failed')
+    deliveryToEvaluation: [
+      ...Object.values(checks),
+      endpointEnabled,
+      verificationConfigured,
+    ].includes('failed')
       ? 'failed'
       : Object.values(checks).every((v) => v === 'verified') &&
           input.evidenceOrigin === 'sandbox_observed'
         ? 'verified'
         : 'unverified',
-    instructions:
-      'Inventory existing provider routes and registered endpoints before adding a receiver. Reuse the deployed path or verify an intentional alias. Compare exact externally registered HTTPS URL, enabled event subscriptions and a recent authenticated business delivery reaching the handler. Select required events from the actual payment flow; Stripe hosted-checkout examples include checkout.session.completed, payment_intent.canceled and refund lifecycle events. Confirm a correlated real Sandbox Evaluate Order with a usable Kount decision; route presence, unsigned probes, mocks and local fallback do not establish this.',
+    instructions: webhookPolicy.providerRegistration,
+    verification: webhookPolicy.deliveryVerification,
     limitation:
       'No provider API, endpoint or Kount evaluation was queried by this assessment. Report only redacted summaries; never submit webhook payloads or secrets.',
   };

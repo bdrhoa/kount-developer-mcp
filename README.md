@@ -279,6 +279,14 @@ actual HTTPS URL to the user. Show the URL display-only in an existing configura
 screen; creating a new UI is not required. Route existence, endpoint registration,
 key configuration and verified business-event processing are separate checks.
 
+When checkout depends on a payment-provider webhook, include a provisioning path
+in the implementation. Reuse a verified endpoint, provide automation or an authorized
+admin action, or document mandatory operator setup. Derive required events from
+the checkout flow. The webhook guide includes a Stripe Checkout example.
+`check_integration_readiness` reports deployment prerequisites for provider registration,
+Kount portal registration and public key configuration, and reporting triggers
+when deployment evidence is supplied. See the [client policy](docs/CLIENT_INTEGRATION_POLICY.md#payment-provider-webhook-provisioning).
+
 Always capture payment for `REVIEW`, confirm capture and block fulfillment. A verified
 reviewer decline must issue an idempotent refund. Pending or failed refunds remain
 unresolved until provider confirmation. Reviewer approval releases fulfillment after

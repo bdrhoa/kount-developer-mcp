@@ -2,6 +2,7 @@ import { authorizationDiscovery, deviceCollectionGate } from './implementation-g
 import { clientEnvironmentConfiguration } from './environment.js';
 import { paymentPolicy } from './payment-policy.js';
 import { webhookPolicy } from './webhook-policy.js';
+import { recoveryDeploymentConfiguration } from './reporting-recovery.js';
 /** Maintainer-requested integration policy, not a claim about the vendor contract. */
 export const integrationPolicy = {
   authority: 'maintainer_requested',
@@ -20,6 +21,13 @@ export const integrationPolicy = {
       'Capture failure is unresolved REVIEW, never successful payment or fulfillment permission. A webhook 200 or refund request is not proof of a completed refund.',
   },
   webhooks: webhookPolicy,
+  deployment: {
+    scheduler: recoveryDeploymentConfiguration,
+    handoff:
+      'List required deployment setup with an owner and status for each item: applicable provider destinations and signing settings, Kount portal registration and public key, recovery triggers, and environment settings. Record pending operator prerequisites, remaining implementation gaps, and observed Sandbox outcomes in the handoff.',
+    sandbox:
+      'When authorized to verify a deployed Sandbox flow, agree who performs each credentialed step, including registration, test checkout and fulfillment. Use synthetic buyer identity, email and address and provider test payment data. Let the operator perform steps that require their credentials or permissions, then verify the correlated outcomes with redacted evidence.',
+  },
   retries: {
     implementation:
       'Use an established retry library for the implementation language; do not hand-roll retry loops. For example, p-retry is an option for JavaScript/TypeScript; select and verify an appropriate library for the client application language.',

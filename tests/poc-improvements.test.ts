@@ -74,6 +74,63 @@ it('rejects raw provider data and URLs with credentials/query parameters', () =>
       .success,
   ).toBe(false);
 });
+it('treats a required receiver without a provisioning method as unresolved', () => {
+  const result = checkIntegrationReadiness(
+    readinessInput.parse({
+      capabilities: [],
+      providerDelivery: {
+        deployedUrl: delivery.deployedUrl,
+        registration: { required: true },
+      },
+      webhookProcessor: { created: true, portalEndpointRegistered: false },
+      reporting: { operation: 'update_order', state: 'pending', deployment: {} },
+    }),
+  );
+  expect(result.deploymentPrerequisites).toMatchObject({
+    paymentProviderRegistration: 'unresolved',
+    kountPortalRegistration: 'failed',
+    kountVerificationKey: 'unverified',
+    reportingTrigger: 'unverified',
+  });
+  expect(result.providerDelivery.deliveryToEvaluation).toBe('unverified');
+});
+it('keeps registration applicability and deployed setup distinct from business delivery', () => {
+  expect(assessProviderDelivery().registration).toMatchObject({
+    status: 'unresolved',
+    required: null,
+  });
+  expect(assessProviderDelivery({ registration: { required: false } }).registration.status).toBe(
+    'not_applicable',
+  );
+  expect(
+    assessProviderDelivery({ registration: { required: true, method: 'operator' } }).registration
+      .status,
+  ).toBe('pending_verification');
+
+  const provisioned = {
+    ...delivery,
+    processed: undefined,
+    registration: {
+      required: true,
+      method: 'automation',
+      endpointEnabled: true,
+      verificationConfigured: true,
+    },
+  } as const;
+  expect(assessProviderDelivery(provisioned)).toMatchObject({
+    registration: { status: 'verified' },
+    deliveryToEvaluation: 'unverified',
+  });
+  expect(
+    assessProviderDelivery({ ...provisioned, evidenceOrigin: 'mock_tested' }).registration.status,
+  ).toBe('pending_verification');
+  expect(
+    assessProviderDelivery({
+      ...provisioned,
+      registration: { ...provisioned.registration, endpointEnabled: false },
+    }),
+  ).toMatchObject({ registration: { status: 'failed' }, deliveryToEvaluation: 'failed' });
+});
 it('requires stale-write convergence, trusted provenance and fulfillment blocking', () => {
   const base = {
     scenario: 'refund_callback_reads_pre_decline_state' as const,

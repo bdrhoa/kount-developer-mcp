@@ -4,6 +4,50 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-08 13:59 UTC-07:00 — Codex — Require provisioning for payment-provider webhook flows
+
+### Current state
+- MCP started clean on `master` at `6ca760b`. The changes below are local.
+- Reviewed OpenShop `519c3dc`, `365dd31`, and `b66774d` on
+  `poc/kount-run-120701` and the evaluator's registration stage at `65684bb`.
+  Both external checkouts were clean. Initial OpenShop implementation bound the
+  receiver but did not register an endpoint. The evaluator previously injected
+  a verification secret and called the route directly. Its new stage checks
+  provisioning and the Stripe double delivers through enabled subscriptions.
+
+### Completed
+- Server instructions, checkout discovery and policy guide now require a
+  provisioning path for payment-provider webhook dependencies. They allow
+  verified reuse, automation or documented operator setup. The webhook guide
+  includes a Stripe Checkout example sourced from Stripe docs.
+- Readiness distinguishes applicability, setup method and deployment evidence
+  from registered business delivery. It surfaces the Kount portal registration
+  and public-key status and the recovery trigger when deployment evidence is
+  provided. The operator handoff names setup owners and pending prerequisites.
+- Recovery guidance puts triggers in effective deployment templates/setup or
+  documents externally managed setup. Live Sandbox guidance calls for synthetic
+  buyer/test payment data and explicit ownership of credentialed steps.
+
+### Verification
+- `npm run build`, `npm run typecheck`, `npm run lint`, `npm run format:check`,
+  `git diff --check`, and `npm test` passed (261 tests across 24 files).
+- `node --import tsx src/acceptance/cli.ts --reference` passed (104 passed,
+  one skipped). The npm wrapper hit `listen EPERM` creating a tsx IPC socket.
+  The reference result covers the harness. No full integrated merchant or live
+  Sandbox run was performed in this pass.
+
+### Decisions and open questions
+- D022 records the conditional provisioning policy. Provider-specific preflight
+  stays with the merchant evaluator. The acceptance profile schema and adapter
+  contract are unchanged. Other OpenShop/evaluator findings remain open below.
+
+### Next steps
+1. For the next integrated evaluation, pin the MCP commit, OpenShop branch
+   revision and evaluator commit. Write the run 120701 source discovery and
+   bindings and run `scripts/evaluate.mjs` with the real registration binding.
+2. With separate live authorization, confirm actual Kount reviewer delivery
+   and REVIEW/DECLINE outcomes using synthetic buyer data.
+
 ## 2026-12-08 13:08 UTC-07:00 — Claude Code — OpenShop POC run 120701 results and MCP recommendations
 
 ### Current state

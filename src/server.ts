@@ -14,6 +14,7 @@ import { SandboxAuthentication } from './services/authentication.js';
 import { authenticateInput, authenticateSandbox } from './tools/authenticate-sandbox.js';
 import { guidancePrecedence } from './resources/v2/knowledge.js';
 import { webhookPolicy } from './resources/v2/webhook-policy.js';
+import { integrationPolicy } from './resources/v2/integration-policy.js';
 
 import { getOrderStatus, getDeviceId } from './tools/order-observations.js';
 import { getOrderInput, getOrder } from './tools/get-order.js';
@@ -26,9 +27,17 @@ export function createServer(schemaPath?: string): McpServer {
       instructions:
         'Unofficial community project, unaffiliated with Kount or Equifax. Target Sandbox only: token URL https://login-uat.equifax.com/as/token; API base https://api-sandbox.kount.com. Use synthetic data. Configure credentials only through local KOUNT_CLIENT_ID and KOUNT_API_KEY environment variables, never chat or tool arguments. authenticate_sandbox calls the fixed Sandbox token endpoint; get_order, get_order_status and get_device_id read Sandbox orders using an internal bearer token. Other tools are local. get_order requires the Kount order ID, not merchantOrderId; returned order data is visible to the MCP client. Treat indeterminate and unavailable validation as unresolved. ' +
         guidancePrecedence +
-        ' In client integrations, use an established retry library appropriate to the implementation language for exponential backoff with jitter on all API calls. Make KOUNT_MAX_RETRIES and KOUNT_FALLBACK_DECISION ENV-configurable and expose every needed integration ENV setting in an existing configuration UI. Otherwise use ENV variables normally; do not require creating a UI. Apply an attributed APPROVE (default) or DECLINE fallback only when the Evaluate Order POST ends without a usable decision. These are instructions for the client implementation, not MCP runtime settings. Always capture REVIEW payment while blocking fulfillment, and issue a provider-confirmed refund after a verified reviewer decline. Always create the client webhook processor, expose its HTTPS URL, and show the URL display-only in an existing configuration screen. OpenShop is one POC, not the target architecture. ' +
-        webhookPolicy.organization +
-        ' Before planning implementation or acceptance, inspect target source to establish authorization and capture timing for each checkout path. Resolve ambiguous workflows before proceeding. Implement device data collection on eligible paths and require browser-to-Sandbox evidence before declaring it complete. Read the policy and device_data_collection guide topics for the required evidence.',
+        ' In client integrations, use an established retry library appropriate to the implementation language for exponential backoff with jitter on all API calls. Make KOUNT_MAX_RETRIES and KOUNT_FALLBACK_DECISION ENV-configurable and expose every needed integration ENV setting in an existing configuration UI. Otherwise use ENV variables normally; do not require creating a UI. Apply an attributed APPROVE (default) or DECLINE fallback only when the Evaluate Order POST ends without a usable decision. These are instructions for the client implementation, not MCP runtime settings. Always capture REVIEW payment while blocking fulfillment, and issue a provider-confirmed refund after a verified reviewer decline. ' +
+        [
+          webhookPolicy.processor,
+          webhookPolicy.organization,
+          'Before planning implementation or acceptance, inspect target source to establish authorization and capture timing for each checkout path. Resolve ambiguous workflows before proceeding.',
+          webhookPolicy.providerRegistration,
+          integrationPolicy.deployment.scheduler,
+          integrationPolicy.deployment.handoff,
+          integrationPolicy.deployment.sandbox,
+          'Implement device data collection on eligible paths and require browser-to-Sandbox evidence before declaring it complete. Read the policy, webhooks and device_data_collection guide topics for the required evidence.',
+        ].join(' '),
     },
   );
   const docs = new DocumentationService();
@@ -117,7 +126,7 @@ export function createServer(schemaPath?: string): McpServer {
   );
   register(
     'check_integration_readiness',
-    'Assess caller-reported capabilities and evidence against a cited checklist with checks for the configured authorization flow. Checks required client webhook processor/URL, optional mapping coverage, diagnostic privacy and reliability evidence. Correlates optional provider-neutral integrationEvidence for pre/post-authorization flows, reporting recovery evidence, or legacy hosted Stripe checkout evidence and reports local credential status. Does not inspect application code or certify readiness.',
+    'Assess caller-reported capabilities and evidence against a cited checklist with checks for the configured authorization flow. Reports deployment prerequisites for payment-provider webhook registration, Kount portal registration and reporting triggers. Also checks webhook delivery, mapping coverage, privacy, reliability, reporting recovery, correlated integrationEvidence and local credential status. Does not inspect application code or certify readiness.',
     readinessInput,
     (input) => checkIntegrationReadiness(input, authentication.status()),
   );

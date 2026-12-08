@@ -195,7 +195,11 @@ describe('MCP over actual stdio', () => {
         structuredContent: {
           integrationPolicy: {
             review: { capture: expect.stringContaining('Always capture') },
-            webhooks: { organization },
+            webhooks: {
+              organization,
+              providerRegistration: expect.stringContaining('When a flow depends'),
+            },
+            deployment: { scheduler: expect.stringContaining('tracked templates') },
           },
         },
       });
@@ -205,12 +209,14 @@ describe('MCP over actual stdio', () => {
           providerDelivery: {
             registeredUrl: 'https://merchant.example/a',
             deployedUrl: 'https://merchant.example/b',
+            registration: { required: true, method: 'existing' },
           },
         }),
       ).toMatchObject({
         structuredContent: {
           ready: null,
           providerDelivery: { checks: { endpointMatch: 'failed' } },
+          deploymentPrerequisites: { paymentProviderRegistration: 'failed' },
         },
       });
       expect(await call('get_integration_guide', { topic: 'webhooks' })).toMatchObject({

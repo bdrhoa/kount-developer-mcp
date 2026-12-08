@@ -1,3 +1,6 @@
+export const recoveryDeploymentConfiguration =
+  'Trace the effective deployment configuration source. Put required scheduler/queue triggers in the tracked templates, setup code or infrastructure definitions that generate deployments. Document an owner and exact operator steps for externally managed triggers. Verify regeneration retains the trigger.';
+
 /** Client-side recipe; the MCP does not run an outbox or submit feedback. */
 export const reportingRecovery = {
   authority: 'maintainer_requested',
@@ -11,7 +14,7 @@ export const reportingRecovery = {
       'The request may have been accepted; reconcile before replay when possible and retain duplicate risk.',
   },
   deployment: [
-    'Trace the effective deployment configuration source (ENV, tracked template or dashboard); editing a generated root file is insufficient when deployment overwrites it.',
+    recoveryDeploymentConfiguration,
     'Verify the expected deployed revision, registered scheduler/queue trigger and a recent observed worker run, using explicit age budgets. Source presence and mocked success alone do not prove deployed recovery.',
     'Record next due job and oldest pending age, alert on backlog exceeding its budget, and demonstrate recovery after restart without another buyer request or webhook.',
     'Test deployment regeneration retains required triggers and settings. Use generic worker/scheduler contracts; Cloudflare cron is only one implementation.',

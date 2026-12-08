@@ -72,6 +72,18 @@ export function checkIntegrationReadiness(
       reason: 'Capability not reported; implementation absence has not been verified.',
     }));
   const configuration = input.configuration ?? {};
+  const provider = assessProviderDelivery(input.providerDelivery);
+  const webhook = assessWebhookProcessor({
+    ...input.webhookProcessor,
+    ...(configuration.configurationUiAvailable !== undefined
+      ? {
+          configurationScreenExists:
+            configuration.configurationUiAvailable ||
+            input.webhookProcessor?.configurationScreenExists === true,
+        }
+      : {}),
+  });
+  const reporting = input.reporting ? assessReporting(input.reporting) : undefined;
   const manual = checklist.map((check) => ({
     id: check.id,
     description: `Verify with source review and sandbox evidence: ${check.description}`,
@@ -79,7 +91,7 @@ export function checkIntegrationReadiness(
   }));
   return {
     assessment: 'self_report_only',
-    providerDelivery: assessProviderDelivery(input.providerDelivery),
+    providerDelivery: provider,
     ...(input.reliability ? { reliability: assessReliability(input.reliability) } : {}),
     ...(input.mappingCoverage
       ? { mappingCoverage: assessMappingCoverage(input.mappingCoverage) }
@@ -87,16 +99,16 @@ export function checkIntegrationReadiness(
     ...(input.diagnosticPrivacy
       ? { diagnosticPrivacy: assessDiagnosticPrivacy(input.diagnosticPrivacy) }
       : {}),
-    webhookProcessor: assessWebhookProcessor({
-      ...input.webhookProcessor,
-      ...(configuration.configurationUiAvailable !== undefined
-        ? {
-            configurationScreenExists:
-              configuration.configurationUiAvailable ||
-              input.webhookProcessor?.configurationScreenExists === true,
-          }
+    webhookProcessor: webhook,
+    deploymentPrerequisites: {
+      evidence: 'caller_reported_only',
+      paymentProviderRegistration: provider.registration.status,
+      kountPortalRegistration: webhook.checks.portalEndpointRegistered,
+      kountVerificationKey: webhook.checks.verificationKeyConfigured,
+      ...(input.reporting?.deployment && reporting
+        ? { reportingTrigger: reporting.deployment.checks.triggerRegistered }
         : {}),
-    }),
+    },
     ready: null,
     environment: sandbox,
     ...(credentials ? { credentials } : {}),
@@ -125,7 +137,7 @@ export function checkIntegrationReadiness(
     ...(input.integrationEvidence
       ? { integrationEvidence: assessIntegrationEvidence(input.integrationEvidence) }
       : {}),
-    ...(input.reporting ? { reporting: assessReporting(input.reporting) } : {}),
+    ...(reporting ? { reporting } : {}),
     configurationUiCoverage:
       configuration.configurationUiAvailable === false
         ? { status: 'not_applicable' as const, evidence: 'caller_reported_only' }

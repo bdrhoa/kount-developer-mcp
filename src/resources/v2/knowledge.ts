@@ -97,7 +97,7 @@ export const guidance: Record<Topic, Guidance> = {
       'This MCP server provides local guidance and validation plus explicit Sandbox authentication; it never evaluates fraud risk.',
     ],
     recommendations: [
-      'Review documentation conflicts before implementing an integration. Read policy for general client rules; use topic-specific guides for details. Before adding provider webhooks, inventory existing routes and registrations, verify exact URL/event subscriptions and a recent authenticated delivery correlated to an actual Sandbox evaluation. Use readiness providerDelivery evidence.',
+      'Review documentation conflicts before implementing an integration. Read policy for general client rules and webhooks for workflow-specific provider provisioning and verification. Identify required provider events and their registration method during source discovery.',
     ],
     sourceIds: ['integration', 'commerce'],
   },
@@ -156,7 +156,7 @@ export const guidance: Record<Topic, Guidance> = {
   },
   webhooks: {
     requirements: [
-      'Maintainer policy: always implement the webhook processor and expose its actual HTTPS URL. Show that URL display-only in an existing configuration screen; a new UI is not required.',
+      'Maintainer policy: always implement the Kount webhook processor and expose its actual HTTPS URL. Show that URL display-only in an existing configuration screen; a new UI is not required.',
       'Receive webhook POSTs over HTTPS and verify X-Event-Signature with the portal public key using RSA-PSS/SHA-256 (32-byte salt). The signed message is X-Event-Timestamp followed by the original request body.',
       'Check timestamp freshness and handle duplicate delivery. Return HTTP 200 after successful handling.',
     ],

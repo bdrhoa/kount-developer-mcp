@@ -3,7 +3,7 @@
 These are maintainer-requested instructions for applications consuming this MCP
 (D012). The MCP supplies local guidance, diagnostics and caller-reported checks.
 It does not deploy a webhook, run a queue, hash PAN, capture money or issue refunds.
-Only `authenticate_sandbox` makes a network call; network scope remains Sandbox.
+Authentication and read-only order tools can make calls within Sandbox.
 
 ## Authorization workflow discovery and DDC
 
@@ -25,7 +25,7 @@ verification also requires successful runtime collection and correlation.
 
 ## Required merchant behavior
 
-- Always implement the webhook processor and disclose its actual HTTPS endpoint
+- Always implement the Kount webhook processor and disclose its actual HTTPS endpoint
   URL to the user. Keep the route present when configuration is incomplete;
   reject business events safely until verification is configured. If an existing
   configuration screen is available, show the URL display-only. No new UI is required.
@@ -205,6 +205,9 @@ Readiness `reporting.deployment` accepts `evidenceOrigin`, `configurationSource`
 `maxPendingAgeMs`. All age budgets are explicit milliseconds. Source/mock-only
 claims cannot establish observed deployed execution. Verify configuration survives
 regeneration, trigger registration, a recent run and backlog independently.
+Add required triggers to the tracked templates, setup code or infrastructure
+definitions that generate deployments. For an externally managed trigger, document
+the owner and exact setup steps and confirm the effective registration after deployment.
 Assigned escalation is an alternative recovery disposition, not successful reporting.
 
 Readiness `diagnosticPrivacy` accepts `rawCaptureEnabled`, `explicitlyAuthorized`,
@@ -251,12 +254,52 @@ production verification is implied. For POST, select `riskInquiry=true` to
 request evaluation or `riskInquiry=false` for data-only submission. Keep that
 query choice separate from environment and the shared orders URL.
 
-Inventory existing payment-provider webhook routes and registrations before
-adding a receiver. Verify the exact deployed/registered public URL, subscriptions
-required by the actual flow, and a recent authenticated business event that was
-processed and correlated to a real Sandbox evaluation. Readiness accepts redacted
-`providerDelivery` evidence; mocks, route probes and fallback decisions cannot
-establish that orders reached Kount.
+### Payment-provider webhook provisioning
+
+Trace the authoritative server-side payment and refund outcomes for each checkout
+path. Record which provider events the flow needs or where it obtains those outcomes
+without a provider webhook. Inventory existing routes and registrations first.
+Provide a way to provision each required destination as part of the implementation.
+Reuse a verified registration, add deployment automation or an authorized admin
+operation, or document mandatory operator setup. The operator instructions name
+the public HTTPS endpoint, account and environment, required subscriptions,
+verification setting and storage location, owner, and steps to confirm setup.
+
+Test automated setup with a provider double from an unregistered state and without
+an injected signing secret. Exercise retries, partial failures, durable secret
+storage and subscribed business-event delivery. Keep registration changes scoped
+to owned endpoints and signing secrets server-side. Verify manual setup instructions
+locally and leave the operator step pending until executed. Verify a successful
+payment reaches the server-side flow even when the shopper never returns.
+
+For **Stripe Checkout** driven by Checkout Session events, handle
+`checkout.session.completed` and check `payment_status`. Include
+`checkout.session.async_payment_succeeded` when delayed payment methods are enabled.
+Choose other subscriptions based on the transitions the target actually handles.
+Use the endpoint's own signing secret and verify `Stripe-Signature` over the raw
+body. See [Stripe Checkout fulfillment](https://docs.stripe.com/checkout/fulfillment.md?ui=full-page),
+[webhooks](https://docs.stripe.com/webhooks) and [endpoint provisioning](https://docs.stripe.com/api/webhook_endpoints/create).
+
+For each flow under review, readiness accepts redacted `providerDelivery.registration`
+with `required: true`, optional `method` (`existing`, `automation`, or `operator`),
+`endpointEnabled`, and `verificationConfigured`. Use `required: false` when
+source discovery confirms the flow needs no payment-provider webhook. An omitted
+declaration leaves applicability unknown. A method without observed setup is
+`pending_verification`. Verify the exact registered and deployed public URLs, the
+flow-required subscriptions, the enabled destination, and effective verification
+settings in the target Sandbox environment. `providerDelivery.deliveryToEvaluation`
+separately checks a recent authenticated business event and correlated usable
+Sandbox evaluation. Mocks, route probes and fallback decisions cannot establish
+that orders reached Kount.
+
+`deploymentPrerequisites` surfaces caller-reported payment-provider registration,
+Kount portal registration and public key configuration (via
+`webhookProcessor.portalEndpointRegistered` and `verificationKeyConfigured`), and
+trigger registration when `reporting.deployment` is supplied. Record applicable
+destinations, key and environment setting names, triggers, owners and setup status
+in the deployment handoff. List remaining implementation gaps and verification
+results separately. For an authorized live Sandbox run, agree who performs each
+credentialed step and use synthetic buyer and provider test payment data.
 
 Accept PEM PUBLIC KEY and bare base64 DER SPKI webhook verification keys, including
 pasted literal newline escapes after normalization. Validate the imported RSA key

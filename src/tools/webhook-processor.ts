@@ -9,6 +9,8 @@ export const webhookProcessor = z.strictObject({
   urlExposedToUser: z.boolean().optional(),
   configurationScreenExists: z.boolean().optional(),
   urlDisplayedReadOnly: z.boolean().optional(),
+  portalEndpointRegistered: z.boolean().optional(),
+  verificationKeyConfigured: z.boolean().optional(),
 });
 const check = (value: boolean | undefined) =>
   value === undefined ? 'unverified' : value ? 'verified' : 'failed';
@@ -20,6 +22,8 @@ export function assessWebhookProcessor(input: z.infer<typeof webhookProcessor> =
       processorCreated: check(input.created),
       endpointUrl: check(input.url === undefined ? undefined : true),
       urlExposedToUser: check(input.urlExposedToUser),
+      portalEndpointRegistered: check(input.portalEndpointRegistered),
+      verificationKeyConfigured: check(input.verificationKeyConfigured),
       configurationDisplayOnly:
         input.configurationScreenExists === false
           ? 'not_applicable'
@@ -28,6 +32,6 @@ export function assessWebhookProcessor(input: z.infer<typeof webhookProcessor> =
             : 'unverified',
     },
     instructions:
-      'Always create the client webhook processor and expose its actual HTTPS URL to the user. If a configuration screen exists, show the URL as display-only. Do not require a new configuration screen. Registration and signed business-event processing need separate evidence.',
+      'Always create the Kount webhook processor and expose its actual HTTPS URL to the user. If a configuration screen exists, show the URL as display-only. Check Kount portal registration, effective key configuration and signed business-event processing independently.',
   };
 }
