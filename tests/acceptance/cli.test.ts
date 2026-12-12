@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { experiment, pin } from './scope-fixture.js';
 import { referenceProfile } from '../../src/acceptance/reference.js';
 
 const cli = ['--import', 'tsx', 'src/acceptance/cli.ts'];
@@ -25,7 +26,7 @@ describe('acceptance CLI', () => {
   });
 
   it('loads a local adapter, fails the command for policy violations, and redacts errors', () => {
-    const folder = mkdtempSync(join(tmpdir(), 'kount-adapter-'));
+    const { folder, save, path } = experiment();
     const adapter = join(folder, 'adapter.mjs');
     const reference = pathToFileURL(join(process.cwd(), 'src/acceptance/reference.ts')).href;
     writeFileSync(
@@ -37,9 +38,10 @@ export function createAdapter() { return new class extends ReferenceMerchant {
     );
     const profile = join(folder, 'profile.json');
     writeFileSync(profile, JSON.stringify(referenceProfile));
+    save({ adapter: pin(adapter), profile: pin(profile) });
     const result = spawnSync(
       process.execPath,
-      [...cli, '--adapter', adapter, '--profile', profile],
+      [...cli, '--adapter', adapter, '--profile', profile, '--scope', path],
       {
         encoding: 'utf8',
       },
@@ -50,6 +52,64 @@ export function createAdapter() { return new class extends ReferenceMerchant {
       JSON.parse(result.stdout).results.some((r: { status: string }) => r.status === 'failed'),
     ).toBe(true);
     expect(result.stdout + result.stderr).not.toContain('SECRET');
+  });
+
+  it('blocks missing scope and altered inputs before adapter import', () => {
+    const { folder, save, path } = experiment();
+    const adapter = join(folder, 'adapter.mjs');
+    const profile = join(folder, 'discovery.json');
+    writeFileSync(adapter, 'process.exit(29)');
+    writeFileSync(profile, JSON.stringify(referenceProfile));
+    const run = (...args: string[]) => {
+      const result = spawnSync(
+        process.execPath,
+        [...cli, '--adapter', adapter, '--profile', profile, ...args],
+        { encoding: 'utf8' },
+      );
+      expect(result.status).toBe(1);
+      return JSON.parse(result.stdout);
+    };
+    expect(run()).toMatchObject({ status: 'blocked', code: 'scope_required' });
+    save({ adapter: pin(adapter), profile: pin(profile) });
+    writeFileSync(profile, JSON.stringify(referenceProfile) + ' ');
+    expect(run('--scope', path)).toMatchObject({ status: 'blocked', code: 'pin_mismatch' });
+    save({ adapter: pin(adapter), profile: pin(profile) });
+    writeFileSync(adapter, 'process.exit(30)');
+    expect(run('--scope', path)).toMatchObject({ status: 'blocked', code: 'pin_mismatch' });
+  });
+
+  it('supplies the checked target and blocks drift after the adapter runs', () => {
+    const { folder, save, path, scope } = experiment();
+    const adapter = join(folder, 'adapter.mjs');
+    const profile = join(folder, 'profile.json');
+    writeFileSync(profile, JSON.stringify(referenceProfile));
+    writeFileSync(
+      adapter,
+      `
+      import {writeFileSync} from 'node:fs';
+      export function createAdapter(target) {
+        if (target.candidate !== ${JSON.stringify(scope.candidate)}) process.exit(29);
+        writeFileSync(target.repository+'/drift','unapproved');
+        throw new Error('synthetic');
+      }
+    `,
+    );
+    save({ adapter: pin(adapter), profile: pin(profile) });
+    const check = execFileSync(process.execPath, [...cli, '--check-scope', path], {
+      encoding: 'utf8',
+    });
+    expect(JSON.parse(check)).toMatchObject({
+      mode: 'scope_only',
+      status: 'verified',
+      changedPaths: 1,
+    });
+    const result = spawnSync(
+      process.execPath,
+      [...cli, '--adapter', adapter, '--profile', profile, '--scope', path],
+      { encoding: 'utf8' },
+    );
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({ status: 'blocked', code: 'dirty_checkout' });
   });
 
   it('reports a missing discovery profile before loading adapter code', () => {

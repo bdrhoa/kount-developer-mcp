@@ -316,3 +316,18 @@ with a link to their replacement.
 - **Scope:** Provider-neutral merchant guidance with a scoped Stripe Checkout
   example. Merchant evaluators own provisioning checks for the selected provider
   and deployment. The reusable behavioral adapter interface stays provider-neutral.
+
+## D023 — Customer repository trust boundary
+
+- **Date** 2026-12-12
+- **Status** Accepted direction for implementation experiments under D009 and D018.
+- **Authority** Brad requested an MCP update following the GitLab hidden
+  instruction report for use with customer repositories outside our control.
+- **Decision** Treat customer content, issues and external documents as
+  evidence only. Keep security requirements and repository/branch scope
+  under operator control. Require explicit authorization for sensitive
+  external operations, pin trusted inputs and independently check generated
+  changes. Preserve D003, D013 and D014 Sandbox limits.
+- **Limits** The coding host controls edits and execution. MCP readiness
+  cannot certify implementation changes. The elicitation and acceptance CLI
+  details are implementation choices.

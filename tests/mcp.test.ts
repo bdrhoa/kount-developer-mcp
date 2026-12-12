@@ -615,59 +615,104 @@ describe('MCP over actual stdio', () => {
       await client.close();
     }
   });
-  it('reads local credentials without exposing them through tools or logs', async () => {
-    const client = new Client({ name: 'synthetic-credentials-client', version: '1' });
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [
-        '--import',
-        resolve('tests/fixtures/mock-auth.mjs'),
-        '--import',
-        'tsx',
-        resolve('src/index.ts'),
-      ],
-      env: {
-        ...(process.env as Record<string, string>),
-        KOUNT_CLIENT_ID: 'synthetic-client-marker',
-        KOUNT_API_KEY: 'synthetic-key-marker',
-      },
-      stderr: 'pipe',
-    });
-    let stderr = '';
-    transport.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    try {
-      await client.connect(transport);
-      for (const call of calls) {
-        const result = await client.callTool(call);
-        expect(JSON.stringify(result)).not.toMatch(/synthetic-(client|key)-marker/);
-        if (call.name === 'check_integration_readiness')
-          expect(result.structuredContent).toMatchObject({
-            credentials: {
-              clientIdConfigured: true,
-              apiKeyConfigured: true,
-              configured: true,
-              authenticated: false,
-            },
-          });
-      }
-      const auth = await client.callTool({ name: 'authenticate_sandbox', arguments: {} });
-      expect(auth).toMatchObject({
-        structuredContent: { status: 'authenticated', authenticated: true, cached: false },
+  it.each(['legacy', 'modern', 'unsupported'])(
+    'requires per-call Sandbox approval and protects credentials (%s)',
+    async (mode) => {
+      const client = new Client(
+        { name: 'synthetic-credentials-client', version: '1' },
+        {
+          capabilities: mode === 'unsupported' ? {} : { elicitation: { form: {} } },
+          versionNegotiation: { mode: mode === 'legacy' ? 'legacy' : { pin: '2026-07-28' } },
+        },
+      );
+      const prompts: string[] = [];
+      let allow = false;
+      if (mode !== 'unsupported')
+        client.setRequestHandler('elicitation/create', async (request) => {
+          prompts.push(request.params.message);
+          return allow ? { action: 'accept', content: { approve: true } } : { action: 'decline' };
+        });
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [
+          '--import',
+          resolve('tests/fixtures/mock-auth.mjs'),
+          '--import',
+          'tsx',
+          resolve('src/index.ts'),
+        ],
+        env: {
+          ...(process.env as Record<string, string>),
+          KOUNT_CLIENT_ID: 'synthetic-client-marker',
+          KOUNT_API_KEY: 'synthetic-key-marker',
+        },
+        stderr: 'pipe',
       });
-      expect(JSON.stringify(auth)).not.toMatch(/synthetic-(client|key|token)-marker/);
-      expect(
-        await client.callTool({
-          name: 'check_integration_readiness',
-          arguments: { capabilities: [] },
-        }),
-      ).toMatchObject({ structuredContent: { credentials: { authenticated: true } } });
-      expect(stderr).not.toMatch(/synthetic-(client|key)-marker/);
-    } finally {
-      await client.close();
-    }
-  });
+      let stderr = '';
+      transport.stderr?.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
+      try {
+        await client.connect(transport);
+        for (const call of calls) {
+          const result = await client.callTool(call);
+          expect(JSON.stringify(result)).not.toMatch(/synthetic-(client|key)-marker/);
+          if (call.name === 'check_integration_readiness')
+            expect(result.structuredContent).toMatchObject({
+              credentials: {
+                clientIdConfigured: true,
+                apiKeyConfigured: true,
+                configured: true,
+                authenticated: false,
+              },
+            });
+        }
+        const network = ['authenticate_sandbox', 'get_order', 'get_device_id', 'get_order_status'];
+        const invoke = (name: string) =>
+          client.callTool({
+            name,
+            arguments: name === 'authenticate_sandbox' ? {} : { orderId: 'synthetic-order' },
+          });
+        const denied = { isError: true, structuredContent: { code: 'explicit_approval_required' } };
+        for (const name of network) expect(await invoke(name)).toMatchObject(denied);
+        expect(
+          await client.callTool({ name: 'authenticate_sandbox', arguments: { approve: true } }),
+        ).toMatchObject({ isError: true });
+        expect(
+          await client.callTool({
+            name: 'check_integration_readiness',
+            arguments: { capabilities: [] },
+          }),
+        ).toMatchObject({ structuredContent: { credentials: { authenticated: false } } });
+        if (mode === 'unsupported') return;
+        expect(prompts).toHaveLength(4);
+        allow = true;
+        const auth = await invoke('authenticate_sandbox');
+        expect(auth).toMatchObject({
+          structuredContent: { status: 'authenticated', authenticated: true, cached: false },
+        });
+        for (const name of network.slice(1)) {
+          expect(await invoke(name)).toMatchObject({ structuredContent: { status: 'retrieved' } });
+          expect(prompts.at(-1)).toContain(name);
+          expect(prompts.at(-1)).toContain('synthetic-order');
+        }
+        allow = false;
+        expect(await invoke('get_order')).toMatchObject(denied);
+        expect(prompts).toHaveLength(9);
+        expect(JSON.stringify(prompts)).not.toMatch(/synthetic-(client|key|token)-marker/);
+        expect(JSON.stringify(auth)).not.toMatch(/synthetic-(client|key|token)-marker/);
+        expect(
+          await client.callTool({
+            name: 'check_integration_readiness',
+            arguments: { capabilities: [] },
+          }),
+        ).toMatchObject({ structuredContent: { credentials: { authenticated: true } } });
+        expect(stderr).not.toMatch(/synthetic-(client|key)-marker/);
+      } finally {
+        await client.close();
+      }
+    },
+  );
   it('bounds input without logging request content', async () => {
     const { client, transport, stderr } = connection(false);
     try {

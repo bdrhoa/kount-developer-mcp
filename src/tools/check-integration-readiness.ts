@@ -113,13 +113,18 @@ export function checkIntegrationReadiness(
     environment: sandbox,
     ...(credentials ? { credentials } : {}),
     credentialSetup:
-      'Set local KOUNT_CLIENT_ID and KOUNT_API_KEY environment variables and restart the MCP server. Never supply credentials in tool arguments or chat. Invoke authenticate_sandbox to obtain a token; presence alone does not verify validity.',
+      'Set local KOUNT_CLIENT_ID and KOUNT_API_KEY environment variables and restart the MCP server. Never supply credentials in tool arguments or chat. With explicit user approval for this call, invoke authenticate_sandbox to obtain a token; presence alone does not verify validity.',
     passed,
     failed,
     manual,
     configuration,
     integrationPolicy,
     implementationGates: {
+      implementationSecurity: {
+        status: 'unverified',
+        evidence: 'requires_independent_verification',
+        requirement: integrationPolicy.implementationSecurity.verification,
+      },
       authorizationDiscovery: {
         status:
           input.authorizationDiscovery?.discovery === 'confirmed'

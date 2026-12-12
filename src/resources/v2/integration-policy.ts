@@ -1,3 +1,4 @@
+import { implementationSecurity } from './implementation-security.js';
 import { evaluationSafety, reviewerConflict } from './decision-safety.js';
 import { authorizationDiscovery, deviceCollectionGate } from './implementation-gates.js';
 import { clientEnvironmentConfiguration } from './environment.js';
@@ -8,6 +9,7 @@ import { recoveryDeploymentConfiguration } from './reporting-recovery.js';
 export const integrationPolicy = {
   authority: 'maintainer_requested',
   scope: 'General Kount merchant integrations; implemented by the consuming application.',
+  implementationSecurity,
   authorizationDiscovery,
   deviceCollection: deviceCollectionGate,
   payment: paymentPolicy,

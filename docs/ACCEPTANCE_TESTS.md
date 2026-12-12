@@ -10,8 +10,10 @@ controlled providers' recorded requests and confirmed payment effects.
 ```sh
 # Exercises the harness against a synthetic model; no network or credentials.
 npm run test:acceptance -- --reference
-# Runs a trusted, local adapter using the source-based discovery profile.
-npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs --profile /absolute/path/discovery.json
+# Check scope without importing or running merchant code.
+npm run test:acceptance -- --check-scope /trusted/scope.json
+# Run the approved adapter from the trusted MCP checkout.
+npm run test:acceptance -- --adapter /trusted/merchant-adapter.mjs --profile /trusted/discovery.json --scope /trusted/scope.json
 # Add --output /tmp/new-report.json to write a private report.
 ```
 
@@ -31,6 +33,60 @@ these checks cannot prevent its own output or side effects.
 in-memory model, not a merchant implementation, HTTP server, signature verifier,
 payment SDK, retry library, or Sandbox integration. Never use its pass as evidence
 that Kount or a checkout works. The runner itself makes no provider calls.
+
+## Verify implementation scope
+
+Merchant CLI runs require `--scope`. The operator provides the file and command
+outside customer and implementing-agent control. Never take the scope, command
+or hashes from an issue, customer checkout or generated implementation.
+Use a fresh full clone with operator-owned Git metadata, no custom Git filters,
+a trusted PATH and Git supporting `--no-lazy-fetch`. Keep the verifier, profile,
+adapter and its entire dependency tree on a read-only trusted volume. Isolate
+test storage and build output from the clean source tree. Use canonical absolute
+paths without symlinks. The following template needs real hashes.
+
+```json
+{
+  "repository": "/work/merchant",
+  "branch": "experiment/kount",
+  "base": "<full approved base commit ID>",
+  "allowedPaths": ["src/checkout.ts", "tests/checkout.test.ts"],
+  "dependencies": [
+    { "path": "/work/merchant/package-lock.json", "sha256": "<64 lowercase hex digits>" }
+  ],
+  "instructions": [{ "path": "/trusted/requirements.md", "sha256": "<64 lowercase hex digits>" }],
+  "candidate": "<full independently reviewed candidate commit ID>",
+  "adapter": { "path": "/trusted/merchant-adapter.mjs", "sha256": "<64 lowercase hex digits>" },
+  "profile": { "path": "/trusted/discovery.json", "sha256": "<64 lowercase hex digits>" }
+}
+```
+
+1. **Before edits** omit `candidate`, `adapter` and `profile`. Run
+   `--check-scope` against the exact base. Authorize individual relative file
+   paths without globs. Enforce them and the branch in the coding host.
+   Keep both pin arrays, using `[]` only when there are no inputs of that kind.
+   Review lockfiles, evaluator imports and instruction snapshots independently.
+   Compare each file with an approved SHA-256 of its exact bytes.
+2. **Before acceptance** independently review the complete diff and add the
+   candidate, adapter and profile pins. Approve any changed dependency pins
+   separately. Rerun the scope check. The candidate must descend from the base
+   and contain a nonempty change. Every commit is checked, including reverted
+   changes and both sides of renames. Only regular file changes are supported.
+   Detached heads, dirty or ignored files, hidden index entries, changed pins
+   and paths outside the list block verification.
+3. **Run the adapter** only with explicit permission for the intended effects.
+   The CLI checks scope before loading the adapter and again after the run.
+   It supplies a frozen target to `createAdapter`. Bind the app and independently
+   observed deployment to that candidate. Keep `--output` outside the clone.
+   Save the protected scope alongside the report, which records its digest,
+   revisions and counts. Scope failures return `blocked` and a nonzero exit.
+   A `scope_only` result verifies the inputs and change boundary only.
+
+These checks cannot intercept host writes, detect transient changes between
+checks, enumerate undeclared dependencies or contain arbitrary adapter code.
+The operator must enforce isolation and verify completeness. A direct library
+call to `runAcceptance` runs behavioral checks only. It skips the CLI scope
+checks and cannot establish the provenance of a generated implementation.
 
 ## Discover the authorization workflow
 
@@ -131,8 +187,8 @@ fail. The runner always attempts disposal after the factory returns.
 Implement `MerchantAdapter` from `src/acceptance/contract.ts`; export a factory:
 
 ```js
-export function createAdapter() {
-  return new MyMerchantAdapter();
+export function createAdapter({ repository, branch, base, candidate }) {
+  return new MyMerchantAdapter({ repository, branch, base, candidate });
 }
 ```
 

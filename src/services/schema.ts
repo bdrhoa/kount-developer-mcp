@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { schemaManifest, operations } from '../schemas/v2/manifest.js';
 import type { Operation } from '../schemas/v2/manifest.js';
 import { sandbox } from '../resources/v2/environment.js';
@@ -15,10 +15,11 @@ export function object(value: unknown): JsonObject {
   return isObject(value) ? value : {};
 }
 export function defaultSchemaPath(): string {
-  return (
+  const path =
     process.env.KOUNT_MCP_SCHEMA_PATH ??
-    join(homedir(), '.cache', 'kount-developer-mcp', schemaManifest.filename)
-  );
+    join(homedir(), '.cache', 'kount-developer-mcp', schemaManifest.filename);
+  if (!isAbsolute(path)) throw new Error('ABSOLUTE_SCHEMA_PATH_REQUIRED');
+  return path;
 }
 export function fingerprint(doc: unknown): string {
   return createHash('sha256').update(JSON.stringify(doc)).digest('hex');
@@ -139,6 +140,7 @@ export function extractSpec(html: string): JsonObject {
 
 /** Explicit opt-in network command; never invoked during MCP startup. */
 export async function fetchSpec(destination = defaultSchemaPath()): Promise<void> {
+  if (!isAbsolute(destination)) throw new Error('ABSOLUTE_SCHEMA_PATH_REQUIRED');
   const response = await fetch(schemaManifest.sourceUrl, {
     signal: AbortSignal.timeout(20000),
     redirect: 'error',
@@ -161,6 +163,6 @@ export async function fetchSpec(destination = defaultSchemaPath()): Promise<void
   const doc = extractSpec(Buffer.concat(chunks).toString('utf8'));
   await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
   const temporary = `${destination}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(doc, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(temporary, `${JSON.stringify(doc, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   await rename(temporary, destination);
 }

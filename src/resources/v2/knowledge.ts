@@ -113,7 +113,7 @@ export const guidance: Record<Topic, Guidance> = {
     recommendations: [
       'In the merchant application, cache the JWT using expires_in, reuse it until shortly before expiry, and coordinate concurrent refreshes. Verify cache reuse, early refresh, and refresh failure recovery.',
       'Send the portal Sandbox API key directly as the value after Basic in the token Authorization header. Check for duplicated Basic prefixes, quotes, or embedded whitespace locally. The MCP process and deployed application may have different credentials.',
-      'Set KOUNT_CLIENT_ID and KOUNT_API_KEY locally and restart the MCP server. Never paste secrets into chat or tool arguments. Invoke authenticate_sandbox to request a token; check_integration_readiness reports presence and cached authentication status without making a request.',
+      'Set KOUNT_CLIENT_ID and KOUNT_API_KEY locally and restart the MCP server. Never paste secrets into chat or tool arguments. Approve each credentialed call through a trusted client form. Invoke authenticate_sandbox to request a token; check_integration_readiness reports presence and cached authentication status without making a request.',
     ],
     sourceIds: ['integration', 'commerce', 'referenceToken'],
   },

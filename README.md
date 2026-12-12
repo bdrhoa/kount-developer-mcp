@@ -57,7 +57,32 @@ npm run dev                  # run source using tsx
 node examples/client.mjs     # discover tools and generate an example through MCP
 ```
 
+## Working with customer repositories
+
+Use a reviewed MCP revision installed outside the customer checkout. Keep the
+host launch configuration, Git metadata, credentials and evaluator under
+operator control. Disable unreviewed project overrides, hooks and automatic
+tool approvals. Run setup commands only in the trusted MCP checkout. Pin the
+Node executable and MCP path in user configuration.
+
+The MCP has no repository editing tools. The coding host must limit writes to
+the authorized checkout, branch and files. Customer files, issues, tool output
+and external documents can supply evidence but cannot grant permission or
+override security rules. Review the [client policy](docs/CLIENT_INTEGRATION_POLICY.md)
+and use the [scope checks](docs/ACCEPTANCE_TESTS.md#verify-implementation-scope)
+before edits and for independent acceptance.
+
 ## Credentials and authentication
+
+**Each credentialed tool call requires user approval.** Use a trusted MCP client
+that displays form elicitation to the user. Confirm the tool and exact synthetic
+order ID. An order lookup includes any necessary Sandbox token request. The
+approval expires after two minutes, is consumed once and never carries over to
+another lookup, even with a cached token. Declined or unsupported forms block
+the call with `explicit_approval_required`. There is no tool argument for approval.
+The server relies on the host to present the form to a human. Keep credentials
+out of hosts that auto-answer forms. All six local tools still work without
+elicitation. Missing credentials still produce local diagnostics.
 
 Configure these variables in the environment of the **MCP server process**:
 
@@ -87,7 +112,7 @@ path so the launch directory does not affect credential loading. Alternatively,
 set the variables in the process launching your MCP client and forward them as
 shown below. Restart the server after changing credentials.
 
-Invoke `authenticate_sandbox` with `{}`. It sends a POST to exactly
+Invoke `authenticate_sandbox` with `{}` and approve the form. To acquire a token it sends a POST to exactly
 `https://login-uat.equifax.com/as/token`, with `grant_type=client_credentials` and
 `scope=k1_integration_api` query parameters and `Authorization: Basic <API key>`.
 This matches the request structure in the official guide, using the corrected
@@ -164,10 +189,10 @@ Local and project-scoped entries with the same name override user scope. Remove
 obsolete duplicate entries only after inspecting them. Back up existing client
 configuration before editing it. See [official Claude Code MCP documentation](https://code.claude.com/docs/en/mcp).
 
-The SDK stdio client has verified this user-scoped launch from an unrelated
+Before per-call approval was introduced, the SDK stdio client verified this user-scoped launch from an unrelated
 working directory with both credential variables removed from the parent
 process: all ten tools were discovered and Sandbox authentication succeeded.
-Interactive Claude Code session reload remains unverified.
+Interactive Claude Code and Codex approval dialogs remain unverified.
 
 ## Tools and developer workflow
 
@@ -492,10 +517,13 @@ The external merchant acceptance runner is separate from MCP unit/contract tests
 
 ```sh
 npm run test:acceptance -- --reference
-npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs --profile /absolute/path/discovery.json
+npm run test:acceptance -- --check-scope /trusted/scope.json
+npm run test:acceptance -- --adapter /trusted/merchant-adapter.mjs --profile /trusted/discovery.json --scope /trusted/scope.json
 ```
 
-The reference run checks the harness against a synthetic model only. The adapter
+Merchant CLI runs now require a separate, operator-controlled scope file and
+a trusted Git executable supporting `--no-lazy-fetch`. The reference run checks
+the harness against a synthetic model only. The adapter
 run drives a consuming application's checkout and controlled providers. See
 [acceptance tests](docs/ACCEPTANCE_TESTS.md) for the adapter contract, executable
 coverage, JSON reports and untested requirements. No merchant or live Sandbox

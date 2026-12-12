@@ -4,6 +4,65 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-12 10:08 UTC-07:00 — Codex — D023 sync checkpoint
+
+- Brad authorized commit and sync of the security changes below. Before
+  commit, master and freshly fetched origin/master both pointed to 803075c.
+- Reviewed the 22 staged files. Typecheck, all 289 tests and staged diff
+  checks passed on Node 26.13.0. No new decisions or sync blockers.
+- Next verify client approval dialogs and prepare protected merchant scope
+  as described below. No live calls or deployments in this checkpoint.
+
+## 2026-12-12 10:07 UTC-07:00 — Codex — Customer repository security and acceptance scope
+
+### Current state
+- Local uncommitted changes on master at 803075c. Rebuilt dist. No customer
+  checkout, external evaluator, user registration or deployment changes.
+
+### Completed
+- D023. Shared guidance and readiness treat customer content as untrusted
+  evidence. src/services/network-approval.ts requires one-use, two-minute
+  MCP form approval per credentialed tool and order ID. No CLI bypass.
+  Schema downloads require absolute paths and exclusive temporary files.
+- src/acceptance/scope.ts and cli.ts check operator scope, Git paths and
+  reviewed SHA-256 inputs before and after merchant CLI runs. See README.md
+  and docs/ACCEPTANCE_TESTS.md for --check-scope and mandatory --scope.
+  Tests cover input drift, replay and pinned MCP dependencies.
+
+### Verification
+- Checksum-verified Node 26.13.0. npm run build, typecheck, lint, format:check,
+  npm test (289), npm run test:contract (21) and git diff --check passed.
+  npm run test:acceptance -- --reference passed 116 with one skip.
+- Built stdio smoke test used synthetic credentials and mocked fetch. A
+  hostile order field could not authorize another call. Compiled CLI rejected
+  an extra file in a temporary repo despite AGENTS.md claiming approval.
+  ReferenceMerchant in merchant mode stayed unverified as expected. A direct
+  control showed nine missing browser evidence checks, 107 passes and one skip.
+  No live provider, merchant, payment or interactive client tests.
+
+### Decisions and open questions
+- The host must enforce writes, trusted form handling, isolated execution
+  and protected Git metadata, scope and evaluator files. Pin inventory and
+  actual deployment identity still need independent review. Direct library
+  callers of runAcceptance do not get the CLI scope gate.
+
+### Next steps
+1. Verify human form presentation in each intended client before providing
+   credentials. Unsupported clients retain local tools only.
+2. Prepare an independent scope and isolated checkout for the next approved
+   merchant run. Preserve the frozen v2 evaluator and the prior evidence.
+
+## 2026-12-12 10:03 UTC-07:00 — Codex — Customer repository safety checkpoint
+
+- Started clean on master at 803075c. Local changes add client guidance,
+  per-call Sandbox elicitation and operator-controlled acceptance scope checks.
+  No merchant checkout, existing evaluator, registration or deployment changes.
+- Targeted stdio approval and acceptance CLI/scope tests passed, as did
+  typecheck and lint. Remaining work includes replay and drift tests, docs
+  and full verification. Only synthetic credentials and temporary repos used.
+- Keep Git metadata and operator inputs outside the implementing agent's
+  control. The server has no repository-write tools. Host isolation is required.
+
 ## 2026-12-12 09:57 UTC-07:00 — Codex — Acceptance v3 sync checkpoint
 
 - Brad authorized commit and sync of the MCP changes described below. Before

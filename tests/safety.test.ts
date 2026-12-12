@@ -51,6 +51,12 @@ describe('missing and untrusted schemas', () => {
     explainApiError({ httpStatus: 500 }, validation);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('refuses checkout-relative schema destinations before downloading', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(fetchSpec('merchant.json')).rejects.toThrow('ABSOLUTE_SCHEMA_PATH_REQUIRED');
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it('does not install changed remote content', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('changed website')));
     await expect(fetchSpec(join(temporary, 'remote.json'))).rejects.toThrow('SPEC_LAYOUT_CHANGED');

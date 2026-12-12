@@ -52,6 +52,7 @@ export class DocumentationService {
       requirements: entry.requirements,
       recommendations: entry.recommendations,
       guidancePrecedence,
+      implementationSecurity: integrationPolicy.implementationSecurity,
       policyTopic: 'policy',
       ...(topic === 'policy' ? { integrationPolicy, reliabilityFixtures } : {}),
       ...(['overview', 'order_evaluation', 'authorization_updates'].includes(topic)
