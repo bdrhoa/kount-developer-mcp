@@ -167,6 +167,8 @@ export function checkIntegrationReadiness(
     guidancePrecedence,
     configurationNotes: [
       'Configuration and evidence are caller-reported. Confirm applicability and outcomes in the target integration.',
+      integrationPolicy.evaluationSafety.precedence,
+      integrationPolicy.review.conflict,
       'Verify library-backed exponential backoff with jitter for every API operation and ENV-configurable KOUNT_MAX_RETRIES and KOUNT_FALLBACK_DECISION. Test both evaluation fallback outcomes and confirm other API failures remain failures.',
       ...(configuration.configurationUiAvailable
         ? [

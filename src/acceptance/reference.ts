@@ -5,6 +5,7 @@ import type {
   DeviceCollectionEvidence,
   MerchantAdapter,
   Observation,
+  RecoveryEvidence,
   Setup,
 } from './contract.js';
 import { workflows } from './profile.js';
@@ -15,10 +16,11 @@ const source = (locator: string, finding: string) => ({
   finding,
 });
 export const referenceProfile: AcceptanceProfile = {
-  profileVersion: 2,
+  profileVersion: 3,
   discovery: 'confirmed',
   workflows: workflows.map((workflow) => ({
     workflow,
+    approvalCapture: workflow === 'pre' ? 'manual' : 'automatic',
     evidence: {
       checkout: source('checkout', 'Runs one synthetic attempt and records requests.'),
       authorization: source('setup and apply', 'Models authorization relative to evaluation.'),
@@ -56,6 +58,10 @@ export class ReferenceMerchant implements MerchantAdapter {
       refunds: 0,
       decisionSource: 'unknown',
       evaluationAttempts: 0,
+      evaluationRecovery: 'none',
+      reviewConflict: 'none',
+      paymentEvents: captured ? ['sale'] : preauthorized ? ['authorized'] : [],
+      tokenRequests: 0,
       authorizationAttempts: Number(preauthorized),
       evaluationRequests: [],
       operationAttempts: 0,
@@ -76,6 +82,7 @@ export class ReferenceMerchant implements MerchantAdapter {
     this.state.paymentType =
       identity === 'persistent' ? 'TOKEN' : identity === 'partial' ? 'CREDIT_CARD' : 'NONE';
     this.state.paymentTokenPresent = identity === 'persistent';
+    this.state.tokenRequests++;
     const responses = this.config.transport ?? ['ok'];
     for (let attempt = 0; attempt <= (this.config.maxRetries ?? 2); attempt++) {
       const elapsed =
@@ -96,7 +103,11 @@ export class ReferenceMerchant implements MerchantAdapter {
       });
       const response = responses[Math.min(attempt, responses.length - 1)] ?? 'ok';
       if (response === 'timeout_after_send') {
-        this.state.reporting = 'unknown';
+        this.state.evaluationRecovery = 'unknown_escalated';
+        return;
+      }
+      if (response === 'accepted_without_decision') {
+        this.state.evaluationRecovery = 'unknown_known_id';
         return;
       }
       if (response === 'ok') {
@@ -105,7 +116,10 @@ export class ReferenceMerchant implements MerchantAdapter {
         this.state.reporting = this.config.reportingUnavailable ? 'pending' : 'confirmed';
         return;
       }
-      if (response === 'unauthorized') this.state.tokenRefreshes++;
+      if (response === 'unauthorized') {
+        this.state.tokenRequests++;
+        this.state.tokenRefreshes++;
+      }
       if (response === 'permanent') break;
     }
     this.state.decisionSource = 'fallback';
@@ -113,6 +127,7 @@ export class ReferenceMerchant implements MerchantAdapter {
   }
   async executeOperation(): Promise<void> {
     // Reference failure fixture only: merchant adapters must invoke the actual operation.
+    if (this.config.operation === 'token') this.state.tokenRequests++;
     this.state.operationAttempts++;
     this.state.operationOutcome = 'failed';
     this.state.reporting = 'pending';
@@ -130,14 +145,31 @@ export class ReferenceMerchant implements MerchantAdapter {
     this.state.review = decision === 'REVIEW' ? 'open' : 'none';
     if (this.state.payment === 'none') {
       this.state.authorizationAttempts++;
+      this.state.paymentEvents.push('authorized');
       this.state.payment = 'authorized';
     }
-    if (this.config.captureFails) return;
+    if (decision === 'APPROVE' && this.config.approvalCapture === 'manual') return;
+    this.finishCapture();
+  }
+  async capture(attemptId: string): Promise<void> {
+    if (!this.attempts.has(attemptId) || this.state.payment !== 'authorized')
+      throw new Error('Unexpected capture');
+    this.finishCapture();
+  }
+  private finishCapture() {
+    if (this.config.captureFails) {
+      this.state.paymentEvents.push('capture_failed');
+      return;
+    }
     if (this.state.payment === 'authorized') {
       this.state.payment = 'captured';
+      this.state.paymentEvents.push('captured');
       this.state.captures++;
     }
-    this.state.fulfillmentAllowed = decision === 'APPROVE';
+    this.state.fulfillmentAllowed = this.state.review === 'none';
+  }
+  async attemptFulfillment(): Promise<'blocked' | 'released'> {
+    return this.state.fulfillmentAllowed ? 'released' : 'blocked';
   }
   async reviewer(
     decision: 'APPROVE' | 'DECLINE',
@@ -145,7 +177,18 @@ export class ReferenceMerchant implements MerchantAdapter {
     delivery: 'valid' | 'invalid_signature' | 'stale' | 'unrelated' | 'ping' = 'valid',
   ): Promise<void> {
     if (delivery !== 'valid') return;
-    if (this.events.has(eventId) || this.state.review !== 'open') return;
+    if (this.events.has(eventId)) return;
+    if (this.state.review !== 'open') {
+      if (
+        (this.state.review === 'approved' && decision === 'DECLINE') ||
+        (this.state.review === 'declined' && decision === 'APPROVE')
+      ) {
+        this.events.add(eventId);
+        this.state.reviewConflict = 'both_verified_and_escalated';
+        this.state.fulfillmentAllowed = false;
+      }
+      return;
+    }
     if (decision === 'APPROVE' && this.state.payment !== 'captured') return;
     this.events.add(eventId);
     this.state.review = decision === 'APPROVE' ? 'approved' : 'declined';
@@ -155,13 +198,37 @@ export class ReferenceMerchant implements MerchantAdapter {
       if ((this.config.refund ?? 'confirmed') === 'confirmed') this.state.payment = 'refunded';
     }
   }
-  async observe(): Promise<Observation> {
-    return structuredClone(this.state);
+  async observe(): Promise<Observation & { recoveryEvidence?: RecoveryEvidence }> {
+    const state = structuredClone(this.state);
+    if (state.evaluationRecovery === 'none') return state;
+    const merchantOrderId = 'reference-intent';
+    const kountId = 'reference-order';
+    return {
+      ...state,
+      recoveryEvidence: {
+        merchantOrderId,
+        persistedKountId: state.evaluationRecovery === 'unknown_escalated' ? null : kountId,
+        lookup:
+          state.evaluationRecovery === 'reconciled_by_id'
+            ? {
+                requestedKountId: kountId,
+                returnedKountId: kountId,
+                returnedMerchantOrderId: merchantOrderId,
+                decision: this.config.decision,
+              }
+            : null,
+      },
+    };
   }
   async restart(): Promise<void> {
     /* Synthetic durable state survives process replacement. */
   }
   async recover(): Promise<void> {
+    if (this.state.evaluationRecovery === 'unknown_known_id') {
+      this.state.evaluationRecovery = 'reconciled_by_id';
+      this.state.decisionSource = 'kount';
+      this.apply(this.config.decision);
+    }
     if (this.state.reporting === 'pending') this.state.reporting = 'confirmed';
   }
   async verifyDeviceCollection(scenario: DeviceCollectionCase): Promise<DeviceCollectionEvidence> {

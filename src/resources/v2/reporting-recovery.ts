@@ -10,8 +10,7 @@ export const reportingRecovery = {
     pending: 'Durably queued; not confirmed by Kount.',
     confirmed: 'A usable provider acknowledgment for this reporting operation was durably saved.',
     rejected: 'Definite rejection; fix the request or access problem before rescheduling.',
-    unknown:
-      'The request may have been accepted; reconcile before replay when possible and retain duplicate risk.',
+    unknown: 'The request may have been accepted; stop automatic replay and reconcile or escalate.',
   },
   deployment: [
     recoveryDeploymentConfiguration,

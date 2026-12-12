@@ -1,4 +1,4 @@
-# Client policy and evidence — November 19, 2026
+# Client policy and evidence
 
 These are maintainer-requested instructions for applications consuming this MCP
 (D012). The MCP supplies local guidance, diagnostics and caller-reported checks.
@@ -22,6 +22,38 @@ the evaluation payload and its associated Sandbox device result. Exercise
 missing identifiers and failed collection. Source review and a synthetic test of
 server-side forwarding provide implementation evidence. Browser-to-Sandbox
 verification also requires successful runtime collection and correlation.
+
+## Decide whether an evaluation can be retried
+
+Persist the evaluation intent and stable attempt identifiers before sending.
+Check for unresolved writes before every retry, fallback or payment action,
+including during recovery. Disable implicit transport retries for unsafe writes.
+
+1. **Possibly accepted.** A lost response, unusable success or interrupted intent
+   can leave a remote order. Save the unknown outcome. Stop automatic replay and
+   fallback. Hold payment progression and fulfillment through restart and
+   redelivery. Reconcile a known Kount order ID against the same attempt and a
+   usable decision before resuming once. Otherwise escalate with the hold intact.
+   A duplicate-risk flag gives no replay permission. Neither idempotency nor
+   lookup by merchant ID is assumed.
+2. **Definitely unsent or explicitly safe to retry.** Apply library-backed
+   backoff, jitter and Retry-After within the shared deadline and retry budget.
+   Count token calls separately from evaluation POSTs. A status code such as 503
+   alone cannot establish that a write was rejected.
+3. **Definitive evaluation failure.** Once safe retries finish and no write is
+   unresolved, use the configured evaluation fallback. Persist source, reason,
+   request counts and attempt history before payment effects. Failures of token,
+   read, data-only, update or reversal operations keep their own recovery state.
+
+For ordinary manual approval capture, set `payment.approvalCapture` to
+`manual` in readiness evidence. While authorized and awaiting capture, the
+payment outcome stays unverified and release must remain blocked. This does
+not relax the capture requirement for REVIEW.
+
+In readiness evidence, set `payment.evaluationFailure` to `definitive` or
+`unknown` when applicable. A fallback without evidence of definitive failure
+stays unverified. An unresolved write or `payment.reviewerConflict: true` requires
+a hold. Both provider-neutral and hosted checkout checks use these fields.
 
 ## Required merchant behavior
 
@@ -50,6 +82,11 @@ verification also requires successful runtime collection and correlation.
   capture. A verified reviewer decline issues an idempotent provider refund.
   Pending/failed refunds remain unresolved and fulfillment stays blocked. Confirm
   provider completion and report Kount feedback independently.
+- On conflicting verified reviewer decisions retain both events, preserve the
+  first terminal result, escalate and enforce a durable independent hold at the
+  actual release boundary. Exercise both delivery orders and concurrency, then
+  restart and repeat both events. Verify no duplicate payment effects. Handle a
+  completed shipment as an operational exception.
 
 ## Payment identity and coverage
 
@@ -228,6 +265,12 @@ Guides return `reliabilityFixtures` with barrier/fault schedules. Readiness
 | early_callback        | callbackRecovered       |
 | conflicting_reviewer  | conflictEscalated       |
 | refund_before_save    | callbackRecovered       |
+
+For `crash_after_send`, also report `evaluationRequests: 1`,
+`fallbackApplied: false`, `paymentProgressed: false`, `fulfillmentBlocked: true`
+and `restartAndRedelivery: true`. For `conflicting_reviewer`, also require
+`bothEventOrders`, `restartAndRedelivery`, `terminalStatePreserved`,
+`provenanceValidated`, `releaseBoundaryTested` and `fulfillmentBlocked` to be true.
 
 Run these schedules in the client harness with synthetic providers. Sequential
 duplicate tests do not establish simultaneous-start safety. Do not permanently

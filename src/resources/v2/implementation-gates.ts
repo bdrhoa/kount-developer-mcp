@@ -5,7 +5,8 @@ export const authorizationDiscovery = {
   sourceEvidence: [
     'Checkout entry points and payment provider calls',
     'Authorization trigger and where its outcome becomes available',
-    'Capture timing and whether authorization and capture can be separated',
+    'Discover ordinary approval capture separately from screening time and REVIEW. Identify the initiator, any manual trigger, successful authorization evidence, intermediate hold, capture acknowledgment source and actual release condition',
+    'Inventory applicable operations, available payment identity data, fault injection, browser constraints and deployment dependencies per path. Cite reasons for absences. Separate unavailable test fixtures from missing required behavior.',
     'Order creation and state transitions',
     'Authoritative server-side payment and refund outcome paths, including required webhook events, existing registration and verification setup, or the source-backed path that works without a provider webhook',
     'Fulfillment hold and release',

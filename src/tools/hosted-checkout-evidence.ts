@@ -63,6 +63,9 @@ export const hostedCheckoutEvidence = z.strictObject({
       fulfillmentAllowed: z.boolean().optional(),
       reviewCaptureConfirmed: z.boolean().optional(),
       reviewerDecision: z.enum(['APPROVE', 'DECLINE']).optional(),
+      approvalCapture: z.enum(['automatic', 'manual']).optional(),
+      evaluationFailure: z.enum(['definitive', 'unknown']).optional(),
+      reviewerConflict: z.boolean().optional(),
       fallbackDecision: z.enum(['APPROVE', 'DECLINE']).optional(),
     })
     .optional(),
@@ -128,6 +131,7 @@ export function assessHostedCheckout(input: z.infer<typeof hostedCheckoutEvidenc
   const fallback =
     evaluating &&
     !kountOrder &&
+    payment?.evaluationFailure === 'definitive' &&
     accepted === true &&
     input.holdMarker === true &&
     paymentMatch === true
@@ -204,8 +208,17 @@ export function assessHostedCheckout(input: z.infer<typeof hostedCheckoutEvidenc
       webhookProcessing: observed(accepted),
       kountEvaluation: evaluating ? observed(evaluation) : 'not_applicable',
       paymentCorrelation: observed(paymentMatch),
-      paymentOutcome: observed(paymentOutcome),
-      fulfillment: observed(fulfillment),
+      paymentOutcome:
+        correlatedEvidence.awaitingManualCapture && evaluating
+          ? 'unverified'
+          : observed(paymentOutcome),
+      fallbackAllowed: correlatedEvidence.checks.fallbackAllowed,
+      fulfillment:
+        (correlatedEvidence.awaitingManualCapture && evaluating) ||
+        payment?.evaluationFailure === 'unknown' ||
+        payment?.reviewerConflict === true
+          ? correlatedEvidence.checks.fulfillment
+          : observed(fulfillment),
     },
     webhookEvidenceNeeded:
       accepted === undefined
@@ -288,6 +301,9 @@ export function adaptHostedCheckout(input: z.infer<typeof hostedCheckoutEvidence
           fulfillmentAllowed: input.payment.fulfillmentAllowed,
           reviewerDecision: input.payment.reviewerDecision,
           reviewCaptureConfirmed: input.payment.reviewCaptureConfirmed,
+          approvalCapture: input.payment.approvalCapture,
+          evaluationFailure: input.payment.evaluationFailure,
+          reviewerConflict: input.payment.reviewerConflict,
           fallbackDecision: input.holdMarker === true ? input.payment.fallbackDecision : undefined,
         }
       : undefined,

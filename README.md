@@ -187,18 +187,20 @@ Interactive Claude Code session reload remains unverified.
 `explain_api_error` accepts an optional `operation` for token and Commerce
 diagnostics. Supply `request` (the same descriptor used by validation) to distinguish
 evaluation from data-only POSTs. The `data_only_order` operation alias is also
-accepted. Evaluation fallback applicability is unverified when POST intent is
-omitted, and contradictory operation/mode/query inputs are blocked. Use `token` for token acquisition failures or one of the schema
+accepted. Supply explicit evaluation intent to obtain the fallback policy.
+An unresolved write rules out fallback even when intent is omitted.
+Contradictory operation/mode/query inputs are blocked. Use `token` for token acquisition failures or one of the schema
 operation names below. Payload validation applies to Evaluate Order and Update
 Order requests. For a transport failure without an HTTP response, set
-`retryContext.failurePhase` to `before_send` or `awaiting_response`. Supply
+`retryContext.failurePhase` to `before_send` or `awaiting_response`. Set
+`retryContext.unresolvedWrite: true` when an earlier attempt is still unknown. Supply
 redacted reconciliation identifiers if available. The optional `budget` uses
 milliseconds and includes remaining time, authentication time (including refresh
 if applicable), the attempt timeout, maximum attempts, and maximum total
 backoff. The estimate budgets for `retryAfterMs` separately.
 
 Topics: `authentication`, `device_data_collection`, `order_evaluation`,
-`authorization_updates`, `webhooks`, `overview`.
+`authorization_updates`, `webhooks`, `overview`, `policy`.
 
 Operations: `evaluate_order`, `update_order`, `get_order`, `batch_update_reversals`.
 `component` is an exact name from the returned `components` map, such as
@@ -270,8 +272,9 @@ pre-authorization, post-authorization before capture or post-authorization after
 immediate capture. Resolve ambiguous timing before starting implementation or
 acceptance. Implement DDC on eligible customer entry paths and verify SDK
 collection, fresh session IDs, end-to-end correlation, Sandbox device attachment
-and missing or failed collection handling. The v2 acceptance runner requires
-the profile and DDC evidence for a merchant pass. See the
+and missing or failed collection handling. The v3 acceptance runner requires
+the profile (including automatic or manual approval capture) and DDC evidence
+for a merchant pass. See the
 [acceptance adapter and profile documentation](docs/ACCEPTANCE_TESTS.md).
 
 Always create the consuming application's Kount webhook processor and expose its
@@ -305,13 +308,18 @@ its language to implement exponential backoff with jitter for every API operatio
 including token acquisition, evaluation, data-only orders, reads, updates and
 reversals. Bound attempts, authentication refresh and sleeps to a total deadline;
 honor `Retry-After` and distinguish permanent rejections from transient failures.
-Do not multiply nested retry budgets. An uncertain POST can create a duplicate;
-reconcile with a known Kount order ID when possible and retain unknown outcomes.
+Retry writes only when definitely unsent or definitively safe to retry. Keep
+token and evaluation request counts separate within one budget. A lost response,
+an unusable success or an interrupted evaluation intent leaves the outcome
+unknown. Persist it, stop automatic replay and fallback, and hold payment
+progression and fulfillment across restart. Reconcile by a known Kount order ID
+or escalate. A conflicting verified reviewer decision also blocks pending
+fulfillment, even when approval was recorded first.
 
-| Client ENV variable       | Instructions                                                                     |
-| ------------------------- | -------------------------------------------------------------------------------- |
-| `KOUNT_MAX_RETRIES`       | Integer 0–3, default 2; retries exclude the initial attempt.                     |
-| `KOUNT_FALLBACK_DECISION` | `APPROVE` (default) or `DECLINE` when evaluation ends without a usable decision. |
+| Client ENV variable       | Instructions                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `KOUNT_MAX_RETRIES`       | Integer 0–3, default 2; retries exclude the initial attempt.                               |
+| `KOUNT_FALLBACK_DECISION` | `APPROVE` (default) or `DECLINE` only on definitive evaluation failure after safe retries. |
 
 A valid `REVIEW` is not a failure. Persist fallback provenance and the reason
 before payment side effects, and use the application's normal decision flow.
@@ -484,7 +492,7 @@ The external merchant acceptance runner is separate from MCP unit/contract tests
 
 ```sh
 npm run test:acceptance -- --reference
-npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs
+npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs --profile /absolute/path/discovery.json
 ```
 
 The reference run checks the harness against a synthetic model only. The adapter

@@ -22,9 +22,30 @@ it('requires injected concurrency rather than sequential or source-only assertio
   ).toBe('failed');
 });
 it.each([
-  ['crash_after_send', { unknownOutcomePreserved: true }],
+  [
+    'crash_after_send',
+    {
+      unknownOutcomePreserved: true,
+      evaluationRequests: 1,
+      fallbackApplied: false,
+      paymentProgressed: false,
+      restartAndRedelivery: true,
+      fulfillmentBlocked: true,
+    },
+  ],
   ['early_callback', { callbackRecovered: true }],
-  ['conflicting_reviewer', { conflictEscalated: true }],
+  [
+    'conflicting_reviewer',
+    {
+      conflictEscalated: true,
+      terminalStatePreserved: true,
+      provenanceValidated: true,
+      fulfillmentBlocked: true,
+      bothEventOrders: true,
+      restartAndRedelivery: true,
+      releaseBoundaryTested: true,
+    },
+  ],
   ['refund_before_save', { callbackRecovered: true }],
 ] as const)('assesses %s without hiding payment duplication', (scenario, evidence) => {
   const base = {
@@ -45,4 +66,34 @@ it.each([
   expect(
     reliabilityFixtures.scenarios.find((s) => s.id === scenario)?.steps.length,
   ).toBeGreaterThan(1);
+});
+
+it('cannot verify a warning alone or a conflict that leaves release open', () => {
+  const common = {
+    evidenceOrigin: 'mock_tested' as const,
+    faultInjected: true,
+    paymentEffectsRepeated: false,
+  };
+  const evidence = assessReliability([
+    {
+      ...common,
+      scenario: 'crash_after_send',
+      unknownOutcomePreserved: true,
+      evaluationRequests: 2,
+    },
+    {
+      ...common,
+      scenario: 'conflicting_reviewer',
+      conflictEscalated: true,
+      fulfillmentBlocked: false,
+    },
+  ]);
+  for (const scenario of ['crash_after_send', 'conflicting_reviewer']) {
+    expect(evidence.scenarios.find((s) => s.scenario === scenario)?.status).toBe('failed');
+  }
+  expect(
+    assessReliability([
+      { ...common, scenario: 'conflicting_reviewer', conflictEscalated: true },
+    ]).scenarios.find((s) => s.scenario === 'conflicting_reviewer')?.status,
+  ).toBe('unverified');
 });

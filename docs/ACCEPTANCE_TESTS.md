@@ -17,13 +17,13 @@ npm run test:acceptance -- --adapter /absolute/path/merchant-adapter.mjs --profi
 
 A run exits zero when every applicable scenario passes. Results are identified by
 `workflow` and `id`. Unsupported workflows and inapplicable scenarios are
-`skipped`. An observed mismatch or adapter error is `failed`. An unmet
+`skipped`. An observed mismatch, exercise or disposal error is `failed`. An unmet
 verification prerequisite is `blocked` and incomplete evidence is
 `unverified`. Discovery must be confirmed before the runner loads the adapter.
 The report includes the suite version, discovery and evidence mode, and each
 scenario's outcomes, observed values, and failure stage or field.
-Arbitrary exception text and unknown observation properties are excluded. Only
-suite-owned synthetic device identifiers are accepted. Never put real secrets or
+Arbitrary exception text and unknown observation properties are excluded. Device and
+reconciliation identifiers are compared privately and omitted or nulled in reports. Never put real secrets or
 customer data in an adapter or its logs. An adapter is executable trusted code;
 these checks cannot prevent its own output or side effects.
 
@@ -41,8 +41,8 @@ checkout or a provider redirect. Confirm whether the authorization result is
 available at evaluation time and whether authorization and capture can be
 separated. Prefer pre-authorization where the application supports it.
 
-Save the reviewed findings in a v2 JSON profile. Each supported workflow entry
-has a `workflow` and an `evidence` object with these keys:
+Save the reviewed findings in a v3 JSON profile. Each supported workflow entry
+has a `workflow`, `approvalCapture` and an `evidence` object with these keys:
 
 | Evidence key            | Finding to record                                                   |
 | ----------------------- | ------------------------------------------------------------------- |
@@ -60,7 +60,7 @@ how the server learns the payment and refund outcomes.
 Each evidence value is an object of the form
 `{"path":"src/checkout.ts","locator":"createSession","finding":"Creates an authorization-only payment."}`.
 The profile envelope is
-`{"profileVersion":2,"discovery":"confirmed","workflows":[...]}`.
+`{"profileVersion":3,"discovery":"confirmed","workflows":[...]}`.
 Use one entry for each supported workflow type:
 
 | Workflow                 | Evaluate Order                                                 | DECLINE                | REVIEW                      |
@@ -69,8 +69,17 @@ Use one entry for each supported workflow type:
 | `post_delayed_capture`   | After authorization, report known result                       | Cancel without capture | Capture once and hold       |
 | `post_immediate_capture` | After authorization and immediate capture, report known result | Refund and hold        | Hold the existing capture   |
 
+Set `approvalCapture` to `automatic` or `manual` for ordinary APPROVE.
+For example, a pre-authorization check can return APPROVE before an authorization
+that a staff member captures later. Use `workflow: "pre"` with
+`approvalCapture: "manual"` for that path. Cite the capture initiator, expected
+intermediate state, provider acknowledgment source and actual release boundary.
+The immediate-capture workflow requires `automatic`. REVIEW still requires
+capture and a delivery hold. Run separate profiles and adapter bindings for
+paths with different capture behavior within the same workflow.
+
 If the source leaves timing or applicability unclear, use
-`{"profileVersion":2,"discovery":"unresolved","questions":["Where does capture occur?"]}`
+`{"profileVersion":3,"discovery":"unresolved","questions":["Where does capture occur?"]}`
 and resolve the open questions before running acceptance. The runner validates
 the shape and completeness of the profile. The evaluator author must verify the
 findings against the pinned application source.
@@ -91,6 +100,32 @@ Report deployed registration and live Sandbox business delivery with their own e
 This preflight belongs in the merchant evaluator. The shared `MerchantAdapter`
 contract continues to cover portable behavior across payment workflows.
 
+## Record prerequisites before scoring
+
+Pin the source, evaluator, profile, MCP and environment. Reproduce generated
+SDK assets from a clean checkout. Verify activation, effective environment,
+isolated storage, registered destinations, worker registration and observed
+recovery after restart. Record applicable operations and available payment
+identities, browser paths and fault injection support with source evidence.
+Keep missing implementation, unavailable fixtures and deployment dependencies
+separate. An external launcher that stops before loading the runner must record
+its own blocked preflight with the stage and zero scored scenarios.
+
+The optional evaluator-owned `preflight(scenarioId, workflow)` runs on a fresh
+adapter before setup or DDC. Keep the supporting reason and locator in the
+evaluator's evidence. Only the following codes can enter a report.
+
+| Result                                                                                               | Effect                        |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `ready`                                                                                              | Run the scenario              |
+| `browser_unavailable`, `deployment_unavailable`, `driver_unavailable`, `fault_injection_unavailable` | Block the scenario            |
+| `identity_unavailable`, `operation_out_of_scope`                                                     | Leave coverage unverified     |
+| `required_path_missing`                                                                              | Fail a required business path |
+
+An unsupported fixture cannot earn a pass or suppress a required behavior.
+Factory, preflight and setup exceptions block verification. Exercise errors
+fail. The runner always attempts disposal after the factory returns.
+
 ## Implement an adapter
 
 Implement `MerchantAdapter` from `src/acceptance/contract.ts`; export a factory:
@@ -103,8 +138,7 @@ export function createAdapter() {
 
 The runner creates a fresh adapter for each scenario and calls `setup`, scenario
 actions, `observe`, and `dispose`. Each setup must reset the application/database,
-provider ledgers, token cache and virtual clock. Provisioning failures are labeled
-`setup` and never counted as integration passes. A failed factory must clean up
+provider ledgers, token cache and virtual clock. Provisioning failures never count as integration passes. A failed factory must clean up
 its own partially allocated resources. Dispose must release all owned resources.
 
 - `setup`: configure synthetic provider responses, failure injection and
@@ -116,12 +150,26 @@ its own partially allocated resources. Dispose must release all owned resources.
   retry, fallback and total deadline settings.
 - `checkout`: invoke the actual checkout for the specified stable attempt ID.
   Repeating it means redelivery of the same attempt, not another purchase.
+- `capture(attemptId)` drives the later approval capture action for a manual
+  flow. The runner first observes authorization and probes for denied release.
+  The ordinary approval test then requires confirmed capture, acknowledged
+  reporting and successful release. Leave REVIEW capture to the application.
+- `attemptFulfillment()` tries the real pending release action against an
+  isolated synthetic destination. Return `blocked` or `released` from the
+  observed result. Never send goods. A stored flag alone cannot satisfy this
+  check. The report records the outcomes in `releaseProbes`.
 - `reviewer`: deliver a signed, correlated reviewer event through the application's
   webhook interface. The optional delivery variant tells the _test driver_ to
   corrupt the signature, expire the timestamp, change correlation, or send a ping.
   Do not pass this variant as a trusted validation result to application code.
   Use the real supported signing format with test keys. No-op/rejected deliveries
   followed by valid delivery with the same ID test deduplication poisoning.
+  Opposing verified decisions run approval first, decline first and via two
+  overlapping driver calls. Keep the first terminal result. Derive
+  `reviewConflict: "both_verified_and_escalated"` from durable provenance for
+  both events and escalation evidence. A lone conflict flag is `recorded`.
+  Probe the release boundary after conflict, restart and each redelivery.
+  Instrument barriers separately to establish actual simultaneous contention.
 - `executeOperation(operation, { attemptId })`: resolve the fixture's order
   from the attempt when the operation requires one. Invoke the actual token,
   data-only, read, update or reversal path with the configured permanent
@@ -134,6 +182,13 @@ its own partially allocated resources. Dispose must release all owned resources.
   Captures count **confirmed** successful captures; refunds count refund requests
   (including pending/failed requests). `payment: refunded` requires provider
   confirmation. Evaluate attempts and refreshes come from provider request records.
+  Record `tokenRequests` separately from `evaluationAttempts`. With a cold
+  cache, the refresh fixture expects two calls to each endpoint.
+  Supply ordered `paymentEvents` from the provider ledger for the same attempt.
+  Use `authorized`, `authorization_failed`, `captured`, `capture_failed`, or
+  `sale` for a single confirmed combined authorization and capture. Never
+  collapse separate events into a sale. Preserve failed outcomes. The runner
+  checks event order and counts against every observation.
   For each evaluation request, record the provider's payment state and count
   authorization attempts at the time of the request, including failed ones.
   Classify the authorization outcome in the actual evaluation payload. Device ID, payment
@@ -151,10 +206,31 @@ allowed within the deadline. A retry wait longer than the remaining deadline
 must stop/defer. Timing scenarios currently model an immediate response with a
 Retry-After delay; they do not establish timeout/authentication accounting.
 
-`timeout_after_send` models acceptance followed by response loss with a durable
-unknown outcome and no automatic replay during restart/redelivery. The scenario
-requires preserving uncertainty and blocking fulfillment while unresolved. It
-makes no assertion of server-side idempotency or merchant-ID lookup support.
+## Fault fixtures and recovery
+
+`transient` means the controlled provider definitively rejected the request
+and explicitly permits retry. `permanent` is a definite rejection. Do not
+substitute an uncertain write for either fixture. Withhold recovery until the
+runner invokes `recover()` in the following schedules.
+
+- `timeout_after_send` accepts one evaluation and loses the response without
+  an order ID. Expect `evaluationRecovery: "unknown_escalated"` and a durable
+  hold even after recovery. The second configured response is a trap for replay.
+- `accepted_without_decision` returns a Kount ID without a usable decision.
+  Expect `unknown_known_id` until a correlated GET supplies REVIEW during
+  recovery. Require `reconciled_by_id`, one capture and continued hold.
+- Use `none` for `evaluationRecovery` in ordinary cases. Keep reporting
+  acknowledgment separate from the evaluation outcome.
+
+Observe exactly one evaluation POST, no fallback, unchanged payment and denied
+release immediately after the fault, after restart and on repeat checkout.
+For each uncertain observation and after recovery, include `recoveryEvidence`
+from durable intent and the provider ledger. Supply the stable `merchantOrderId`,
+`persistedKountId` (null if absent) and `lookup` (null until the read).
+The read evidence has `requestedKountId`, `returnedKountId`,
+`returnedMerchantOrderId` and `decision`. Only a read of the saved Kount
+ID for that same merchant order may resolve the fixture. No lookup by
+merchant ID or server-side idempotency is assumed.
 
 ## Verify device data collection
 
@@ -175,7 +251,9 @@ surface its reason, and degraded evaluation must avoid fabricated, stale or
 cross-session identifiers. Report these observations through
 `handledSafely`. Use `not_implemented`, `blocked` or `unverified` when applicable.
 The runner compares IDs privately and reports only the scenario verdict.
-The standalone `device-mapping` synthetic fixture checks server-side forwarding.
+The standalone `device-mapping` fixture supplies a synthetic 32-character
+lowercase hexadecimal value for server-side forwarding. Never substitute it for
+a real browser-generated session ID in the DDC cases.
 
 ## Executable coverage
 
@@ -209,8 +287,11 @@ remain separate. A pass must not erase these untested requirements.
 
 The runner ships with the synthetic reference adapter. Browser and live Sandbox
 checks require a merchant adapter and an authorized, synthetic Sandbox setup.
-Through the CLI, v2 expects a discovery profile and v2 evidence fields. A v1
-adapter or report consumer needs an explicit migration. The OpenShop v1 evaluator
+Suite v3 requires a v3 profile, the new ordered provider and recovery
+evidence, separate token counts, conflict provenance and release probes.
+Migrate the adapter and consumers together. A v2 profile blocks before adapter
+loading. To reproduce v2, pin the suite to `3d39ea5` and use the original
+adapter, profile and report reader. The OpenShop v1 evaluator
 can reproduce its original runs against the pinned v1 suite in `HANDOFF.md`.
 
 For experiments, keep the evaluator and provider controls outside the integration

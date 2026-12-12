@@ -154,3 +154,13 @@ describe('general merchant integration policy', () => {
     ).toBe('not_applicable');
   });
 });
+
+it('delivers the same unknown-write rule in short guides, detailed policy and readiness', () => {
+  const docs = new DocumentationService();
+  const safety = checkIntegrationReadiness({ capabilities: [] }).integrationPolicy.evaluationSafety;
+  for (const topic of ['overview', 'order_evaluation', 'policy'] as const) {
+    const guide = JSON.stringify(docs.get(topic));
+    expect(guide).toContain(safety.precedence);
+    expect(guide).toContain(safety.fallback);
+  }
+});

@@ -143,7 +143,7 @@ it('blocks missing, malformed and ambiguous discovery before creating any adapte
     [undefined, 'missing'],
     [{ ...referenceProfile, workflows: [{ workflow: 'pre', evidence: {} }] }, 'invalid'],
     [
-      { profileVersion: 2, discovery: 'unresolved', questions: ['Where does capture occur?'] },
+      { profileVersion: 3, discovery: 'unresolved', questions: ['Where does capture occur?'] },
       'unresolved',
     ],
   ] as const) {

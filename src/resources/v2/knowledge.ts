@@ -1,3 +1,4 @@
+import { evaluationSafety, reviewerConflict } from './decision-safety.js';
 export const topics = [
   'authentication',
   'device_data_collection',
@@ -97,6 +98,9 @@ export const guidance: Record<Topic, Guidance> = {
       'This MCP server provides local guidance and validation plus explicit Sandbox authentication; it never evaluates fraud risk.',
     ],
     recommendations: [
+      evaluationSafety.precedence,
+      evaluationSafety.fallback,
+      reviewerConflict,
       'Review documentation conflicts before implementing an integration. Read policy for general client rules and webhooks for workflow-specific provider provisioning and verification. Identify required provider events and their registration method during source discovery.',
     ],
     sourceIds: ['integration', 'commerce'],
@@ -134,7 +138,8 @@ export const guidance: Record<Topic, Guidance> = {
     recommendations: [
       'Maintainer guidance: prefer pre-authorization risk evaluation when the checkout flow permits it to help protect against card testing. Call Kount before requesting card authorization. For OpenShop hosted Stripe Checkout, evaluate after authorization and before capture because the merchant lacks a pre-authorization hook in that flow.',
       'OpenShop reports a hosted-checkout issuer decline as REFUSED / DECLINED and a Radar block as REFUSED / UNKNOWN in a data-only POST. A Radar block occurs before issuer authorization. Do not decide order or authorization state from the spelling of a Kount risk decision.',
-      'Apply the maintainer-requested integrationPolicy: use an established language-appropriate library for exponential backoff with jitter on all API calls, configure KOUNT_MAX_RETRIES and KOUNT_FALLBACK_DECISION through ENV and any available configuration UI, and apply a separately attributed APPROVE or DECLINE fallback only when evaluation ends without a usable decision. Reconcile uncertain writes when possible and retain duplicate risk when replaying.',
+      'Apply the maintainer-requested integrationPolicy: use an established language-appropriate library for exponential backoff with jitter on all API calls, configure KOUNT_MAX_RETRIES and KOUNT_FALLBACK_DECISION through ENV and any available configuration UI, and persist the source of any local decision.',
+      ...Object.values(evaluationSafety),
       'Use payment data actually exposed by the payment provider. Apply the maintainer payment policy: full PAN is KHASHed locally as paymentToken with CREDIT_CARD; otherwise use a verified persistent token with TOKEN, or available BIN/last4 with CREDIT_CARD. Without useful card data use NONE and omit paymentToken; never use nonpersistent token values. Verify provider-token persistence/scope; this policy is separate from live Kount acceptance. Do not invent BIN or issuer values from last4, test card identity or dashboards; omit unavailable optional fields and verify provider support and Kount token semantics separately.',
       'Supply relevant known order data. Monetary strings such as orderTotal use the lowest currency denomination.',
       'Include postalCode and countryCode when supplying addresses, following the guide’s accuracy advice.',
@@ -161,6 +166,7 @@ export const guidance: Record<Topic, Guidance> = {
       'Check timestamp freshness and handle duplicate delivery. Return HTTP 200 after successful handling.',
     ],
     recommendations: [
+      reviewerConflict,
       'The guide recommends a 45-minute timestamp window to accommodate retries; review this policy for your integration.',
       'Use Order Update; the guide marks Order Status Change deprecated.',
       'The k360pf status event example uses eventType Order.StatusChange, fieldName status, kountOrderId, merchantOrderId, and newValue. Use the sample for a fixture and verify the relevant payload shape with a current Sandbox delivery.',
@@ -339,7 +345,7 @@ export const checklist: {
   {
     id: 'retry_policy',
     description:
-      'All API operations use a language-appropriate retry library with exponential backoff, jitter, bounded budgets, and tested ENV-configurable evaluation-only fallback provenance.',
+      'All API operations use a language-appropriate retry library with exponential backoff, jitter, bounded budgets, and tested ENV-configurable evaluation-only fallback provenance. Hold unresolved writes without replay or fallback.',
     sourceIds: ['integration'],
     kind: 'recommendation',
   },

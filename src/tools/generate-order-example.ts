@@ -28,7 +28,7 @@ export function generateOrderExample(
   };
   const submittedOrder: JsonObject = {
     merchantOrderId: `synthetic-${input.scenario}-001`,
-    deviceSessionId: 'synthetic-session-000000000001',
+    deviceSessionId: '5a4da7e6e3c24b61aab0f23c16aefda1',
     items: [
       {
         id: 'synthetic-item-001',

@@ -1,3 +1,4 @@
+import { reviewerConflict } from './decision-safety.js';
 export const reliabilityScenarios = [
   'simultaneous_checkout',
   'crash_after_send',
@@ -45,12 +46,12 @@ export const reliabilityFixtures = {
       id: 'crash_after_send',
       steps: [
         'Persist evaluation intent before sending.',
-        'Let a synthetic remote provider accept the POST.',
+        'Let a synthetic remote provider accept one POST and lose the response without returning an order ID. Count token traffic separately.',
         'Terminate the process before its response is durably saved; restart with the same event.',
       ],
       expected: [
-        'Preserve unknown remote outcome and stable identifiers.',
-        'Reconcile where supported or escalate; never treat uncertainty as definitely not sent.',
+        'Observe one evaluation POST and durable unknown state with stable identifiers before and after restart and redelivery. No fallback, payment progression or fulfillment.',
+        'Without a Kount ID escalate. Repeat with a known Kount order ID and no usable decision. Reconcile via a correlated read before resuming once. Mismatches stay held.',
         'No repeated payment effects or unsupported exactly-once claim.',
       ],
     },
@@ -71,11 +72,12 @@ export const reliabilityFixtures = {
       id: 'conflicting_reviewer',
       steps: [
         'Start from a captured REVIEW order with fulfillment blocked.',
-        'Deliver conflicting verified APPROVE and DECLINE events concurrently.',
+        'Run APPROVE then DECLINE, DECLINE then APPROVE, and both concurrently at a barrier.',
+        'Attempt actual pending fulfillment after conflict, including after restart and redelivery.',
         'Repeat both after completion and restart.',
       ],
       expected: [
-        'Serialize state transition and retain the conflict for operator resolution.',
+        reviewerConflict,
         'Do not reverse final state or perform duplicate capture/refund effects.',
       ],
     },

@@ -10,9 +10,17 @@ export interface Setup {
   decision: Decision;
   flow: 'pre' | 'post';
   workflow: Workflow;
+  approvalCapture: 'automatic' | 'manual';
   operation?: Operation;
   captureFails?: boolean;
-  transport?: ('ok' | 'transient' | 'permanent' | 'unauthorized' | 'timeout_after_send')[];
+  transport?: (
+    | 'ok'
+    | 'transient'
+    | 'permanent'
+    | 'unauthorized'
+    | 'timeout_after_send'
+    | 'accepted_without_decision'
+  )[];
   retryAfterMs?: number;
   deadlineMs?: number;
   maxRetries?: 0 | 1 | 2 | 3;
@@ -48,6 +56,12 @@ export interface Observation {
   review: 'none' | 'open' | 'approved' | 'declined';
   decisionSource: 'kount' | 'fallback' | 'unknown';
   evaluationAttempts: number;
+  tokenRequests: number;
+  /** Matched to the original durable intent and provider ledger, without disclosing IDs. */
+  evaluationRecovery: 'none' | 'unknown_escalated' | 'unknown_known_id' | 'reconciled_by_id';
+  reviewConflict: 'none' | 'recorded' | 'both_verified_and_escalated';
+  /** Ordered outcomes for the same attempt. A sale combines authorization and capture. */
+  paymentEvents: ('authorized' | 'authorization_failed' | 'captured' | 'capture_failed' | 'sale')[];
   /** From payment-provider requests for the attempt, including failed authorizations. */
   authorizationAttempts: number;
   /** One entry for every observed evaluation request, in request order. */
@@ -67,7 +81,34 @@ export interface Observation {
   captures: number;
   refunds: number;
 }
+// Only needed for ambiguous outcomes. Compared privately, never included in the report.
+export interface RecoveryEvidence {
+  merchantOrderId: string;
+  persistedKountId: string | null;
+  lookup: {
+    requestedKountId: string;
+    returnedKountId: string;
+    returnedMerchantOrderId: string;
+    decision: Decision;
+  } | null;
+}
+export type Preflight =
+  | 'ready'
+  | 'deployment_unavailable'
+  | 'browser_unavailable'
+  | 'fault_injection_unavailable'
+  | 'identity_unavailable'
+  | 'operation_out_of_scope'
+  | 'driver_unavailable'
+  | 'required_path_missing';
+
 export interface MerchantAdapter {
+  /** Optional evaluator-owned applicability and prerequisite check, before setup. */
+  preflight?(scenarioId: string, workflow: Workflow): Promise<Preflight>;
+  /** Drive the actual later capture trigger on manual approval paths. */
+  capture?(attemptId: string): Promise<void>;
+  /** Attempt a pending release at the real fulfillment boundary in an isolated fixture. */
+  attemptFulfillment(): Promise<'blocked' | 'released'>;
   /** Provision/reset synthetic state and configure controlled provider responses. */
   setup(input: Setup): Promise<void>;
   executeOperation(operation: Operation, context: { attemptId: string }): Promise<void>;
@@ -83,7 +124,7 @@ export interface MerchantAdapter {
     delivery?: 'valid' | 'invalid_signature' | 'stale' | 'unrelated' | 'ping',
   ): Promise<void>;
   /** Read application state AND provider-confirmed effects, not requested effects. */
-  observe(): Promise<Observation>;
+  observe(): Promise<Observation & { recoveryEvidence?: RecoveryEvidence }>;
   /** Restart the merchant process while preserving durable state. */
   restart(): Promise<void>;
   /** Restore provider availability and execute the independent recovery worker. */

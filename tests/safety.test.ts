@@ -122,7 +122,7 @@ describe('error explanation', () => {
       expect(result.retry?.policy.implementation).toContain('established retry library');
     },
   );
-  it('preserves uncertain evaluation outcomes while giving a separate local fallback policy', () => {
+  it('withholds fallback for uncertain evaluation outcomes', () => {
     const result = explainApiError(
       {
         operation: 'evaluate_order',
@@ -133,13 +133,9 @@ describe('error explanation', () => {
     );
     expect(result.retry).toMatchObject({
       priorOutcome: 'unknown',
-      fallback: {
-        env: 'KOUNT_FALLBACK_DECISION',
-        default: 'APPROVE',
-        allowed: ['APPROVE', 'DECLINE'],
-      },
+      fallback: { applies: false, reason: 'unresolved_write' },
     });
-    expect(result.retry?.guidance).toContain('do not assume merchantOrderId lookup');
+    expect(result.retry?.guidance).toContain('Do not assume merchantOrderId lookup');
   });
   it('marks undocumented statuses without inventing Kount behavior', () => {
     expect(explainApiError({ httpStatus: 418, responseBody: null }, validation)).toMatchObject({

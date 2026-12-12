@@ -4,6 +4,60 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-12 09:57 UTC-07:00 — Codex — Acceptance v3 sync checkpoint
+
+- Brad authorized commit and sync of the MCP changes described below. Before
+  committing, master and origin/master both pointed to 3d39ea5. Scope is the
+  acceptance suite, client guidance, diagnostics, readiness, tests and docs.
+- Rechecked on Node 26.13.0. Build, typecheck, lint, 277 tests and the 21-test
+  contract run passed. Reference acceptance passed 116 with one skip.
+- No new policy decisions or publication blockers. Independent Odoo scoring
+  remains open. Migrate the evaluator separately before the next run.
+
+## 2026-12-12 09:55 UTC-07:00 — Codex — Odoo 121101 and acceptance v3
+
+### Current state
+- Started clean on master at 3d39ea5. Changes local to the MCP. Odoo
+  poc/kount-run-121101 at 7858c9b (parent 459ea5c), evaluator 21494b7 and
+  evidence remain untouched. All four evidence manifests verified. The frozen
+  run stopped on Compose drift before scoring. Separate synthetic probes
+  exposed unsafe replay, a conflict release and a ledger false positive.
+
+### Completed
+- Shared evaluation safety guidance, diagnostics, readiness and reliability
+  fixtures prioritize unresolved writes and conflicting reviewer holds.
+- Acceptance v3 separates ordinary capture from screening time and checks ordered
+  provider evidence. Added private reconciliation checks, restart/redelivery,
+  opposing decisions, release probes and structured preflight results.
+  See src/acceptance/holds.ts, docs/ACCEPTANCE_TESTS.md and
+  docs/CLIENT_INTEGRATION_POLICY.md for the schedules and migration.
+- The Claude Code user registration points at the rebuilt dist/index.js.
+  A fresh interactive Claude session has not been tested.
+
+### Verification
+- Node 26.13.0 from a temporary checksum-verified Node distribution.
+  npm run build, typecheck, lint, format:check, npm test (277 passed),
+  npm run test:contract (21 passed) and git diff --check passed.
+- npm run test:acceptance -- --reference passed 116 with one inapplicable
+  capture-failure skip. The built runner blocked the frozen Odoo v2 profile
+  before factory creation. With an in-memory v3 pre/manual profile and
+  ReferenceMerchant, 39 passed and 78 skipped. These are harness checks.
+  No deployed, merchant, live Sandbox or payment run. Overlapping reviewer
+  calls alone cannot establish actual database contention.
+
+### Decisions and open questions
+- Applies D009, D012 and D018–D022. Version 3 is a local implementation
+  choice. Keep the original evaluator and evidence pinned to the v2 suite.
+
+### Next steps
+1. Separately version the Odoo evaluator. Review Compose drift, reproduce
+   the generated SDK, verify activation and isolate state. Bind manual capture,
+   provider ledger, browser, warehouse and restart evidence to actual actions.
+   Run negative and positive controls before freezing for another attempt.
+2. Start Claude Code from the clean parent 459ea5c in a new isolated run.
+   Pin the same MCP, evaluator, inputs and environment for a fresh Codex run
+   if comparing agents. Preserve first-attempt evidence independently.
+
 ## 2026-12-08 13:59 UTC-07:00 — Codex — Require provisioning for payment-provider webhook flows
 
 ### Current state

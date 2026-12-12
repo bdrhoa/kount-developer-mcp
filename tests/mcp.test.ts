@@ -286,6 +286,11 @@ describe('MCP over actual stdio', () => {
               evidenceOrigin: 'mock_tested',
               faultInjected: true,
               unknownOutcomePreserved: true,
+              evaluationRequests: 1,
+              paymentProgressed: false,
+              fallbackApplied: false,
+              fulfillmentBlocked: true,
+              restartAndRedelivery: true,
               paymentEffectsRepeated: false,
             },
           ],
@@ -484,7 +489,11 @@ describe('MCP over actual stdio', () => {
         await readiness({
           ...checkout,
           kountOrder: undefined,
-          payment: { ...checkout.payment, fallbackDecision: 'APPROVE' },
+          payment: {
+            ...checkout.payment,
+            evaluationFailure: 'definitive',
+            fallbackDecision: 'APPROVE',
+          },
           delivery: { ...delivery, outcome: 'accepted' },
         }),
       ).toMatchObject({
@@ -533,10 +542,10 @@ describe('MCP over actual stdio', () => {
       expect(uncertain).toMatchObject({
         structuredContent: {
           retry: {
-            action: 'reconcile_before_replay',
+            action: 'reconcile_or_escalate',
             priorOutcome: 'unknown',
             worstCaseMs: 1600,
-            fallback: { env: 'KOUNT_FALLBACK_DECISION', default: 'APPROVE' },
+            fallback: { applies: false, reason: 'unresolved_write' },
           },
         },
       });

@@ -24,6 +24,7 @@ export const errorInput = z.strictObject({
   requestPayload: z.record(z.string(), z.json()).optional(),
   retryContext: z
     .strictObject({
+      unresolvedWrite: z.boolean().optional(),
       failurePhase: z.enum(['before_send', 'awaiting_response', 'response_received']).optional(),
       orderId: z.string().trim().min(1).max(200).optional(),
       merchantOrderId: z.string().trim().min(1).max(200).optional(),
@@ -44,13 +45,10 @@ export const errorInput = z.strictObject({
 
 function assessRetry(input: z.infer<typeof errorInput>) {
   const { httpStatus, retryContext } = input;
+  const intent = input.request?.mode ?? input.responseContext?.mode;
   const operation =
     input.operation ??
-    (input.request
-      ? input.request.mode === 'status_update'
-        ? 'update_order'
-        : 'evaluate_order'
-      : undefined);
+    (intent ? (intent === 'status_update' ? 'update_order' : 'evaluate_order') : undefined);
   const write =
     operation === 'evaluate_order' ||
     operation === 'data_only_order' ||
@@ -60,10 +58,23 @@ function assessRetry(input: z.infer<typeof errorInput>) {
     httpStatus === undefined || httpStatus === 408 || httpStatus === 429 || httpStatus >= 500;
   const beforeSend = httpStatus === undefined && retryContext?.failurePhase === 'before_send';
   const refreshToken = httpStatus === 401 && Boolean(operation) && operation !== 'token';
+  const success = httpStatus !== undefined && httpStatus >= 200 && httpStatus < 300;
+  const evaluation = operation === 'evaluate_order' && intent === 'evaluation';
+  const usableDecision =
+    success &&
+    evaluation &&
+    diagnoseOrderResponse(input.responseBody, 'evaluation', input.responseContext?.jsonParsed)
+      .status === 'usable';
   const ambiguous =
     write &&
-    !beforeSend &&
-    (httpStatus === undefined || httpStatus === 408 || httpStatus === 409 || httpStatus >= 500);
+    (retryContext?.unresolvedWrite === true ||
+      (!beforeSend &&
+        (httpStatus === undefined ||
+          httpStatus === 408 ||
+          httpStatus === 409 ||
+          httpStatus === 429 ||
+          httpStatus >= 500 ||
+          (success && evaluation && !usableDecision))));
   const budget = retryContext?.budget;
   const totalMs = budget
     ? budget.authenticationMs +
@@ -73,7 +84,8 @@ function assessRetry(input: z.infer<typeof errorInput>) {
     : undefined;
 
   let action = 'resolve_rejection_before_retry';
-  if (ambiguous) action = 'reconcile_before_replay';
+  if (ambiguous) action = 'reconcile_or_escalate';
+  else if (success) action = 'inspect_acknowledgment';
   else if (transient || refreshToken) {
     if (budget && totalMs !== undefined && totalMs > budget.remainingMs)
       action = 'reduce_attempts_or_defer';
@@ -106,15 +118,20 @@ function assessRetry(input: z.infer<typeof errorInput>) {
       correlationIdProvided: Boolean(retryContext?.correlationId),
     },
     guidance: ambiguous
-      ? 'Reconcile with a known Kount order ID when available; do not assume merchantOrderId lookup or idempotency. Bounded replay may create duplicates. Keep the prior outcome unknown even when applying a local evaluation fallback.'
+      ? [
+          integrationPolicy.evaluationSafety.precedence,
+          integrationPolicy.evaluationSafety.recovery,
+        ].join(' ')
       : 'Bound authentication, attempts and backoff to the remaining deadline. Honor Retry-After when supplied.',
-    fallback:
-      operation === 'evaluate_order' && input.request?.mode === 'evaluation'
+    fallback: ambiguous
+      ? { applies: false, reason: 'unresolved_write' }
+      : evaluation &&
+          input.request &&
+          (beforeSend || (httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500))
         ? integrationPolicy.evaluationFallback
         : {
             applies: operation === 'evaluate_order' && !input.request ? null : false,
-            guidance:
-              'Fallback requires explicit evaluation intent (POST riskInquiry=true). Other operations preserve errors for recovery; omitted POST intent remains unverified.',
+            guidance: integrationPolicy.evaluationSafety.fallback,
           },
   };
 }
@@ -152,7 +169,7 @@ const documented: Record<number, { meaning: string; hypotheses: string[]; steps:
       'The integration guide documents rate limits for Orders and cautions about excessive token requests.',
     ],
     steps: [
-      'Reduce request rate and review token caching. Use a bounded backoff policy appropriate to the operation.',
+      'Reduce request rate and review token caching. Verify rejection before retrying a write. Respect Retry-After and the shared budget.',
     ],
   },
   500: {
@@ -274,7 +291,7 @@ function explainCommerceApiError(input: z.infer<typeof errorInput>, validation: 
       : {}),
     ...(!missingFailure &&
     !requestErrors.length &&
-    (input.operation || input.request || input.retryContext)
+    (input.operation || input.request || input.retryContext || input.responseContext)
       ? { retry: assessRetry(input) }
       : {}),
     ...(input.operation ? { operation: input.operation } : {}),

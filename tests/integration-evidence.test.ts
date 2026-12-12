@@ -107,3 +107,71 @@ it('does not treat absent expected identifiers as a verified correlation', () =>
     }).checks,
   ).toMatchObject({ eventCorrelation: 'unverified', eventProcessing: 'unverified' });
 });
+
+it('keeps unresolved evaluations and reviewer conflicts on hold in both readiness views', () => {
+  const base = {
+    checkoutId: 'attempt',
+    paymentIntentId: 'payment',
+    holdMarker: true,
+    delivery: {
+      eventId: 'event',
+      checkoutId: 'attempt',
+      paymentIntentId: 'payment',
+      endpointId: 'endpoint',
+      eventType: 'checkout.session.completed',
+      outcome: 'accepted' as const,
+    },
+    endpoint: { id: 'endpoint', subscribedEvents: [] },
+  };
+  const payment = {
+    paymentIntentId: 'payment',
+    state: 'captured' as const,
+    fulfillmentAllowed: true,
+  };
+  const fallback = assessHostedCheckout({
+    ...base,
+    payment: { ...payment, fallbackDecision: 'APPROVE', evaluationFailure: 'unknown' },
+  });
+  const conflict = assessHostedCheckout({
+    ...base,
+    kountOrder: { eventId: 'event', orderId: 'order', decision: 'REVIEW' },
+    payment: { ...payment, reviewerConflict: true },
+  });
+  expect(fallback.decision).toBeNull();
+  expect(fallback.checks.fallbackAllowed).toBe('failed');
+  for (const result of [fallback, conflict]) {
+    expect(result.checks.fulfillment).toBe('failed');
+    expect(result.correlatedEvidence.checks.fulfillment).toBe('failed');
+  }
+});
+
+it('keeps a manual approval pending until capture without weakening REVIEW', () => {
+  const input = integrationEvidence.parse({
+    attemptId: 'attempt',
+    authorizationFlow: 'pre',
+    evaluation: { attemptId: 'attempt', orderId: 'order', decision: 'APPROVE' },
+    payment: {
+      id: 'payment',
+      attemptId: 'attempt',
+      state: 'authorized',
+      approvalCapture: 'manual',
+      fulfillmentAllowed: false,
+    },
+  });
+  expect(assessIntegrationEvidence(input)).toMatchObject({
+    awaitingManualCapture: true,
+    checks: { fulfillment: 'verified', paymentOutcome: 'unverified' },
+  });
+  expect(
+    assessIntegrationEvidence({
+      ...input,
+      payment: { ...input.payment!, fulfillmentAllowed: true },
+    }).checks.fulfillment,
+  ).toBe('failed');
+  expect(
+    assessIntegrationEvidence({
+      ...input,
+      evaluation: { ...input.evaluation!, decision: 'REVIEW' },
+    }).checks.reviewCapture,
+  ).toBe('failed');
+});

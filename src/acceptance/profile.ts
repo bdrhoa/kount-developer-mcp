@@ -20,16 +20,27 @@ const workflowEvidence = z.strictObject({
 
 export const acceptanceProfile = z.discriminatedUnion('discovery', [
   z.strictObject({
-    profileVersion: z.literal(2),
+    profileVersion: z.literal(3),
     discovery: z.literal('confirmed'),
     workflows: z
-      .array(z.strictObject({ workflow: z.enum(workflows), evidence: workflowEvidence }))
+      .array(
+        z
+          .strictObject({
+            workflow: z.enum(workflows),
+            approvalCapture: z.enum(['automatic', 'manual']),
+            evidence: workflowEvidence,
+          })
+          .refine(
+            (entry) =>
+              entry.workflow !== 'post_immediate_capture' || entry.approvalCapture === 'automatic',
+          ),
+      )
       .min(1)
       .max(workflows.length)
       .refine((entries) => new Set(entries.map((entry) => entry.workflow)).size === entries.length),
   }),
   z.strictObject({
-    profileVersion: z.literal(2),
+    profileVersion: z.literal(3),
     discovery: z.literal('unresolved'),
     questions: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
   }),

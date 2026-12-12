@@ -50,6 +50,9 @@ export const integrationEvidence = z.strictObject({
       fulfillmentAllowed: z.boolean().optional(),
       reviewCaptureConfirmed: z.boolean().optional(),
       reviewerDecision: z.enum(['APPROVE', 'DECLINE']).optional(),
+      approvalCapture: z.enum(['automatic', 'manual']).optional(),
+      evaluationFailure: z.enum(['definitive', 'unknown']).optional(),
+      reviewerConflict: z.boolean().optional(),
       fallbackDecision: z.enum(['APPROVE', 'DECLINE']).optional(),
     })
     .optional(),
@@ -124,9 +127,19 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
           ? (reviewer.decision ?? 'REVIEW')
           : 'REVIEW'
         : evaluation?.decision
-      : !evaluation && paymentMatch === true && processed === true
+      : !evaluation &&
+          paymentMatch === true &&
+          processed === true &&
+          payment?.evaluationFailure === 'definitive'
         ? payment?.fallbackDecision
         : undefined;
+  const awaitingManualCapture =
+    paymentMatch === true &&
+    payment?.approvalCapture === 'manual' &&
+    payment.state === 'authorized' &&
+    decision === 'APPROVE' &&
+    evaluation?.decision !== 'REVIEW' &&
+    (!input.lifecycleEvent || input.lifecycleEvent === 'authorized_checkout');
   let paymentOutcome: boolean | undefined;
   if (paymentMatch === false) paymentOutcome = false;
   else if (payment && paymentMatch === true) {
@@ -136,7 +149,8 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
       processed === true
     )
       paymentOutcome = lifecyclePaymentStates[input.lifecycleEvent]?.includes(payment.state);
-    else if (decision === 'APPROVE') paymentOutcome = payment.state === 'captured';
+    else if (decision === 'APPROVE')
+      paymentOutcome = awaitingManualCapture ? undefined : payment.state === 'captured';
     else if (decision === 'DECLINE')
       paymentOutcome =
         payment.state === 'refund_pending'
@@ -146,12 +160,26 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
             : ['canceled', 'refunded'].includes(payment.state);
     else if (decision === 'REVIEW') paymentOutcome = payment.state === 'captured';
   }
+  const holdRequired =
+    awaitingManualCapture ||
+    payment?.evaluationFailure === 'unknown' ||
+    payment?.reviewerConflict === true;
+  const fallbackAllowed = payment?.fallbackDecision
+    ? observed(
+        evaluation || payment.evaluationFailure === 'unknown'
+          ? false
+          : payment.evaluationFailure === 'definitive'
+            ? true
+            : undefined,
+      )
+    : 'not_applicable';
   const deviceOrderMatch =
     device?.kountOrderId && evaluation ? device.kountOrderId === evaluation.orderId : undefined;
   return {
     evidence: 'caller_reported_only',
     reportedEvidence: input.evidenceOrigin ?? 'declared',
     authorizationFlow: input.authorizationFlow,
+    awaitingManualCapture,
     checks: {
       reviewerDelivery: reviewer.checks,
       reviewCapture:
@@ -172,6 +200,7 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
       eventProcessing: observed(processed),
       evaluationCorrelation: observed(evaluationCorrelated),
       paymentCorrelation: observed(paymentMatch),
+      fallbackAllowed,
       paymentOutcome: observed(paymentOutcome),
       authorizationTiming:
         input.authorizationFlow === 'pre'
@@ -180,9 +209,11 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
       fulfillment: observed(
         payment?.fulfillmentAllowed === undefined ||
           paymentMatch !== true ||
-          paymentOutcome === undefined
+          (!holdRequired && paymentOutcome === undefined)
           ? undefined
-          : payment.fulfillmentAllowed ===
+          : holdRequired
+            ? !payment.fulfillmentAllowed
+            : payment.fulfillmentAllowed ===
               (decision === 'APPROVE' &&
                 paymentOutcome === true &&
                 (!input.lifecycleEvent || input.lifecycleEvent === 'authorized_checkout')),

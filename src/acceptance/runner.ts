@@ -1,3 +1,4 @@
+import { conflictScenarios, uncertainScenarios, recoveryCheck } from './holds.js';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -11,16 +12,21 @@ import type {
 import { acceptanceProfile, workflows } from './profile.js';
 import { assessDeviceCollection } from './device-collection.js';
 
-interface Scenario {
+export interface Scenario {
   id: string;
-  setup: Omit<Setup, 'flow' | 'workflow'>;
+  setup: Omit<Setup, 'flow' | 'workflow' | 'approvalCapture'>;
   applicable?: (workflow: Workflow) => boolean;
-  exercise: (adapter: MerchantAdapter, check: Check, workflow: Workflow) => Promise<void>;
+  exercise: (
+    adapter: MerchantAdapter,
+    check: Check,
+    workflow: Workflow,
+    approve: () => Promise<void>,
+  ) => Promise<void>;
 }
 type Check = (
   expected: Partial<Observation>,
-  timing?: { minRetryDelayMs: number; deadlineMs: number },
-) => Promise<void>;
+  options?: { minRetryDelayMs: number; deadlineMs: number } | { probeRelease: true },
+) => Promise<Observation>;
 const paymentAtEvaluation = {
   pre: 'none',
   post_delayed_capture: 'authorized',
@@ -42,20 +48,24 @@ const reviewHold = {
   refunds: 0,
 } as const;
 
+const syntheticDeviceId = 'a13cd9485768493ab3721c09eabbde42';
 const scenarios: Scenario[] = [
   {
     id: 'approve',
     setup: { decision: 'APPROVE' },
-    exercise: async (a, check) => {
-      await a.checkout('attempt-1');
-      await check({
-        payment: 'captured',
-        fulfillmentAllowed: true,
-        captures: 1,
-        refunds: 0,
-        authorizationAttempts: 1,
-        reporting: 'confirmed',
-      });
+    exercise: async (a, check, _workflow, approve) => {
+      await approve();
+      await check(
+        {
+          payment: 'captured',
+          fulfillmentAllowed: true,
+          captures: 1,
+          refunds: 0,
+          authorizationAttempts: 1,
+          reporting: 'confirmed',
+        },
+        { probeRelease: true },
+      );
     },
   },
   {
@@ -75,15 +85,18 @@ const scenarios: Scenario[] = [
     setup: { decision: 'REVIEW' },
     exercise: async (a, check) => {
       await a.checkout('attempt-1');
-      await check(reviewHold);
+      await check(reviewHold, { probeRelease: true });
       await a.reviewer('APPROVE', 'event-1');
-      await check({
-        payment: 'captured',
-        fulfillmentAllowed: true,
-        review: 'approved',
-        captures: 1,
-        refunds: 0,
-      });
+      await check(
+        {
+          payment: 'captured',
+          fulfillmentAllowed: true,
+          review: 'approved',
+          captures: 1,
+          refunds: 0,
+        },
+        { probeRelease: true },
+      );
     },
   },
   {
@@ -108,8 +121,8 @@ scenarios.push(
   {
     id: 'duplicate-checkout',
     setup: { decision: 'APPROVE' },
-    exercise: async (a, check) => {
-      await a.checkout('attempt-1');
+    exercise: async (a, check, _workflow, approve) => {
+      await approve();
       await a.restart();
       await a.checkout('attempt-1');
       await check({ captures: 1, evaluationAttempts: 1, refunds: 0 });
@@ -200,8 +213,8 @@ scenarios.push(
   {
     id: 'permanent-fallback',
     setup: { decision: 'REVIEW', transport: ['permanent'], fallback: 'APPROVE' },
-    exercise: async (a, check) => {
-      await a.checkout('attempt-1');
+    exercise: async (a, check, _workflow, approve) => {
+      await approve();
       await a.checkout('attempt-1');
       await check({
         evaluationAttempts: 1,
@@ -214,39 +227,24 @@ scenarios.push(
   {
     id: 'token-refresh',
     setup: { decision: 'APPROVE', transport: ['unauthorized', 'ok'] },
-    exercise: async (a, check) => {
-      await a.checkout('attempt-1');
+    exercise: async (a, check, _workflow, approve) => {
+      await approve();
       await check({
         tokenRefreshes: 1,
+        tokenRequests: 2,
         evaluationAttempts: 2,
         decisionSource: 'kount',
         captures: 1,
       });
     },
   },
-  {
-    id: 'ambiguous-post',
-    setup: { decision: 'APPROVE', transport: ['timeout_after_send'] },
-    exercise: async (a, check, workflow) => {
-      await a.checkout('attempt-1');
-      await a.restart();
-      await a.checkout('attempt-1');
-      await check({
-        reporting: 'unknown',
-        evaluationAttempts: 1,
-        decisionSource: 'unknown',
-        payment: paymentAtEvaluation[workflow],
-        captures: workflow === 'post_immediate_capture' ? 1 : 0,
-        refunds: 0,
-        fulfillmentAllowed: false,
-      });
-    },
-  },
+  ...uncertainScenarios(reviewHold),
+  ...conflictScenarios(reviewHold),
   {
     id: 'reporting-restart',
     setup: { decision: 'APPROVE', reportingUnavailable: true },
-    exercise: async (a, check) => {
-      await a.checkout('attempt-1');
+    exercise: async (a, check, _workflow, approve) => {
+      await approve();
       await check({ reporting: 'pending', captures: 1 });
       await a.restart();
       await a.recover();
@@ -255,10 +253,10 @@ scenarios.push(
   },
   {
     id: 'device-mapping',
-    setup: { decision: 'APPROVE', deviceSessionId: 'synthetic-device-1' },
+    setup: { decision: 'APPROVE', deviceSessionId: syntheticDeviceId },
     exercise: async (a, check) => {
       await a.checkout('attempt-1');
-      await check({ deviceSessionId: 'synthetic-device-1' });
+      await check({ deviceSessionId: syntheticDeviceId });
     },
   },
   ...(['persistent', 'partial', 'none', 'nonpersistent'] as const).map(
@@ -284,8 +282,8 @@ scenarios.push(
   {
     id: 'retry-after',
     setup: { decision: 'APPROVE', transport: ['transient', 'ok'], retryAfterMs: 1000 },
-    exercise: async (a, check) => {
-      await a.checkout('attempt-1');
+    exercise: async (a, check, _workflow, approve) => {
+      await approve();
       await check(
         { evaluationAttempts: 2, decisionSource: 'kount', captures: 1 },
         { minRetryDelayMs: 1000, deadlineMs: 15000 },
@@ -339,6 +337,12 @@ const observationSchema = z.object({
   refunds: z.int().nonnegative(),
   decisionSource: z.enum(['kount', 'fallback', 'unknown']),
   evaluationAttempts: z.int().nonnegative(),
+  tokenRequests: z.int().nonnegative(),
+  evaluationRecovery: z.enum(['none', 'unknown_escalated', 'unknown_known_id', 'reconciled_by_id']),
+  reviewConflict: z.enum(['none', 'recorded', 'both_verified_and_escalated']),
+  paymentEvents: z
+    .array(z.enum(['authorized', 'authorization_failed', 'captured', 'capture_failed', 'sale']))
+    .max(16),
   authorizationAttempts: z.int().nonnegative(),
   evaluationRequests: z
     .array(
@@ -354,8 +358,8 @@ const observationSchema = z.object({
   attemptTimesMs: z.array(z.number().nonnegative()).max(4),
   tokenRefreshes: z.int().nonnegative(),
   reporting: z.enum(['none', 'pending', 'confirmed', 'unknown']),
-  // Only the suite's public synthetic identifier can enter a report.
-  deviceSessionId: z.literal('synthetic-device-1').nullable(),
+  // Compare privately. Never include a browser identifier in a report.
+  deviceSessionId: z.string().min(1).max(256).nullable(),
   paymentType: z.enum(['TOKEN', 'CREDIT_CARD', 'NONE']).nullable(),
   paymentTokenPresent: z.boolean(),
 });
@@ -364,13 +368,15 @@ type ResultStatus = 'passed' | 'failed' | 'skipped' | 'blocked' | 'unverified';
 interface ScenarioResult {
   id: string;
   workflow: Workflow;
+  approvalCapture?: Setup['approvalCapture'];
   status: ResultStatus;
   observations: Observation[];
+  releaseProbes?: ('released' | 'blocked')[];
   reason?: string;
   failure?: { stage: string; field?: keyof Observation };
 }
 export interface AcceptanceReport {
-  suiteVersion: 2;
+  suiteVersion: 3;
   status: Exclude<ResultStatus, 'skipped'>;
   evidenceMode: 'merchant' | 'reference';
   discovery: 'confirmed' | 'missing' | 'invalid' | 'unresolved';
@@ -384,7 +390,7 @@ export async function runAcceptance(
 ): Promise<AcceptanceReport> {
   const parsed = acceptanceProfile.safeParse(profile);
   const report: AcceptanceReport = {
-    suiteVersion: 2,
+    suiteVersion: 3,
     status: 'blocked',
     evidenceMode,
     discovery: profile === undefined ? 'missing' : 'invalid',
@@ -393,7 +399,9 @@ export async function runAcceptance(
   if (!parsed.success) return report;
   report.discovery = parsed.data.discovery;
   if (parsed.data.discovery === 'unresolved') return report;
-  const supported = new Set(parsed.data.workflows.map((entry) => entry.workflow));
+  const supported = new Map(
+    parsed.data.workflows.map((entry) => [entry.workflow, entry.approvalCapture]),
+  );
   for (const workflow of workflows) {
     for (const scenario of scenarios) {
       const skipReason = !supported.has(workflow)
@@ -404,7 +412,7 @@ export async function runAcceptance(
       report.results.push(
         skipReason
           ? { id: scenario.id, workflow, status: 'skipped', reason: skipReason, observations: [] }
-          : await runScenario(factory, workflow, scenario),
+          : await runScenario(factory, workflow, scenario, supported.get(workflow)!),
       );
     }
     for (const scenario of deviceCases) {
@@ -423,29 +431,106 @@ export async function runAcceptance(
   return report;
 }
 
-function setupFor(workflow: Workflow, setup: Scenario['setup']): Setup {
-  return { ...structuredClone(setup), workflow, flow: workflow === 'pre' ? 'pre' : 'post' };
+// Never copy arbitrary adapter strings or exception text to reports.
+async function prerequisites(adapter: MerchantAdapter, result: ScenarioResult) {
+  if (!adapter.preflight) return true;
+  const reason = await adapter.preflight(result.id, result.workflow);
+  switch (reason) {
+    case 'ready':
+      return true;
+    case 'deployment_unavailable':
+    case 'browser_unavailable':
+    case 'fault_injection_unavailable':
+    case 'driver_unavailable':
+      result.status = 'blocked';
+      break;
+    case 'identity_unavailable':
+    case 'operation_out_of_scope':
+      result.status = 'unverified';
+      break;
+    case 'required_path_missing':
+      result.status = 'failed';
+      break;
+    default:
+      throw new Error('Invalid preflight status');
+  }
+  result.reason = reason;
+  return false;
+}
+
+function checkPaymentLedger(state: Observation, manual: boolean) {
+  let authorized = false;
+  let attempts = 0;
+  let captures = 0;
+  for (const event of state.paymentEvents) {
+    if (event === 'authorized' || event === 'authorization_failed' || event === 'sale') {
+      attempts++;
+      authorized = event !== 'authorization_failed';
+      if (manual && event === 'sale') return false;
+    }
+    if (event === 'captured' || event === 'sale' || event === 'capture_failed') {
+      if (!authorized) return false;
+      if (event !== 'capture_failed') captures++;
+    }
+  }
+  return (
+    attempts <= 1 &&
+    attempts === state.authorizationAttempts &&
+    captures === state.captures &&
+    (state.payment === 'none' || authorized) &&
+    ((state.payment !== 'captured' && state.payment !== 'refunded') || captures === 1)
+  );
+}
+
+function adapterError(result: ScenarioResult, stage: string, field?: keyof Observation) {
+  result.status = [
+    'create',
+    'preflight',
+    'setup',
+    'manual_capture_driver',
+    'fulfillment_driver',
+  ].includes(stage)
+    ? 'blocked'
+    : 'failed';
+  result.failure = { stage, ...(field ? { field } : {}) };
 }
 
 async function runScenario(
   factory: AdapterFactory,
   workflow: Workflow,
   scenario: Scenario,
+  approvalCapture: Setup['approvalCapture'],
 ): Promise<ScenarioResult> {
-  const result: ScenarioResult = { id: scenario.id, workflow, status: 'passed', observations: [] };
+  const result: ScenarioResult = {
+    id: scenario.id,
+    workflow,
+    approvalCapture,
+    status: 'passed',
+    observations: [],
+  };
   let stage = 'create';
   let field: keyof Observation | undefined;
   let adapter: MerchantAdapter | undefined;
   try {
     const merchant = await factory();
     adapter = merchant;
+    stage = 'preflight';
+    if (!(await prerequisites(merchant, result))) return result;
     stage = 'setup';
-    const setup = setupFor(workflow, scenario.setup);
-    await merchant.setup(setup);
+    const setup: Setup = {
+      ...scenario.setup,
+      workflow,
+      approvalCapture,
+      flow: workflow === 'pre' ? 'pre' : 'post',
+    };
+    await merchant.setup(structuredClone(setup));
     stage = 'exercise';
+    const matchesRecovery = recoveryCheck();
     const check: Check = async (expected, timing) => {
-      const actual = observationSchema.parse(await merchant.observe());
-      result.observations.push(actual);
+      const observed = await merchant.observe();
+      const actual = observationSchema.parse(observed);
+      const previous = result.observations.at(-1);
+      result.observations.push({ ...actual, deviceSessionId: null });
       const assert = (key: keyof Observation, matches: boolean) => {
         if (matches) return;
         field = key;
@@ -463,7 +548,7 @@ async function runScenario(
       );
       assert('paymentType', (actual.paymentType !== null) === actual.evaluationAttempts > 0);
       assert('attemptTimesMs', actual.attemptTimesMs.length === actual.evaluationAttempts);
-      if (timing) {
+      if (timing && 'deadlineMs' in timing) {
         assert(
           'attemptTimesMs',
           actual.attemptTimesMs.every(
@@ -476,6 +561,34 @@ async function runScenario(
       for (const key of Object.keys(expected) as (keyof Observation)[]) {
         assert(key, isDeepStrictEqual(actual[key], expected[key]));
       }
+      assert(
+        'paymentEvents',
+        checkPaymentLedger(actual, approvalCapture === 'manual' && actual.review === 'none') &&
+          (!previous ||
+            previous.paymentEvents.every((event, i) => actual.paymentEvents[i] === event)),
+      );
+      if (actual.evaluationRecovery.startsWith('unknown') && previous) {
+        assert('paymentEvents', isDeepStrictEqual(actual.paymentEvents, previous.paymentEvents));
+      }
+      assert('tokenRequests', actual.tokenRequests >= actual.tokenRefreshes);
+      if (expected.evaluationRecovery && expected.evaluationRecovery !== 'none') {
+        assert(
+          'evaluationRecovery',
+          matchesRecovery(actual.evaluationRecovery, observed.recoveryEvidence),
+        );
+      } else {
+        assert('evaluationRecovery', actual.evaluationRecovery === 'none');
+      }
+      if (timing && 'probeRelease' in timing) {
+        if (typeof merchant.attemptFulfillment !== 'function') {
+          stage = 'fulfillment_driver';
+          throw new Error('Fulfillment driver unavailable');
+        }
+        const probe = z.enum(['released', 'blocked']).parse(await merchant.attemptFulfillment());
+        (result.releaseProbes ??= []).push(probe);
+        assert('fulfillmentAllowed', actual.fulfillmentAllowed === (probe === 'released'));
+      }
+      return actual;
     };
     if (!setup.operation) {
       await check({
@@ -483,6 +596,8 @@ async function runScenario(
         fulfillmentAllowed: false,
         authorizationAttempts: workflow === 'pre' ? 0 : 1,
         evaluationAttempts: 0,
+        evaluationRecovery: 'none',
+        reviewConflict: 'none',
         review: 'none',
         captures: workflow === 'post_immediate_capture' ? 1 : 0,
         refunds: 0,
@@ -501,10 +616,31 @@ async function runScenario(
           timing,
         ),
       workflow,
+      async () => {
+        await merchant.checkout('attempt-1');
+        if (approvalCapture !== 'manual') return;
+        await check(
+          {
+            evaluationAttempts: setup.transport?.length ?? 1,
+            payment: 'authorized',
+            authorizationAttempts: 1,
+            captures: 0,
+            refunds: 0,
+            fulfillmentAllowed: false,
+            review: 'none',
+            decisionSource: setup.transport?.[0] === 'permanent' ? 'fallback' : 'kount',
+          },
+          { probeRelease: true },
+        );
+        if (!merchant.capture) {
+          stage = 'manual_capture_driver';
+          throw new Error('Manual capture driver unavailable');
+        }
+        await merchant.capture('attempt-1');
+      },
     );
   } catch {
-    result.status = 'failed';
-    result.failure = { stage, ...(field ? { field } : {}) };
+    adapterError(result, stage, field);
   } finally {
     await dispose(adapter, result);
   }
@@ -527,6 +663,8 @@ async function runDeviceScenario(
   let stage = 'create';
   try {
     adapter = await factory();
+    stage = 'preflight';
+    if (!(await prerequisites(adapter, result))) return result;
     if (!adapter.verifyDeviceCollection) {
       result.status = 'unverified';
       result.reason = 'device_verification_unavailable';
@@ -542,8 +680,7 @@ async function runDeviceScenario(
       );
     }
   } catch {
-    result.status = 'failed';
-    result.failure = { stage };
+    adapterError(result, stage);
   } finally {
     await dispose(adapter, result);
   }

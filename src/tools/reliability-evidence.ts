@@ -7,6 +7,12 @@ export const reliabilityEvidence = z
       evidenceOrigin: z.enum(['source_reviewed', 'mock_tested', 'sandbox_observed']),
       faultInjected: z.boolean().optional(),
       atomicOwnership: z.boolean().optional(),
+      evaluationRequests: z.int().nonnegative().optional(),
+      fallbackApplied: z.boolean().optional(),
+      paymentProgressed: z.boolean().optional(),
+      restartAndRedelivery: z.boolean().optional(),
+      bothEventOrders: z.boolean().optional(),
+      releaseBoundaryTested: z.boolean().optional(),
       unknownOutcomePreserved: z.boolean().optional(),
       terminalStatePreserved: z.boolean().optional(),
       provenanceValidated: z.boolean().optional(),
@@ -33,7 +39,20 @@ export function assessReliability(input: z.infer<typeof reliabilityEvidence>) {
               : e?.callbackRecovered;
       const values = [
         e?.faultInjected,
-        ...(scenario === 'refund_callback_reads_pre_decline_state'
+        ...(scenario === 'crash_after_send'
+          ? [
+              e?.evaluationRequests === undefined ? undefined : e.evaluationRequests === 1,
+              e?.fallbackApplied === undefined ? undefined : !e.fallbackApplied,
+              e?.paymentProgressed === undefined ? undefined : !e.paymentProgressed,
+              e?.fulfillmentBlocked,
+              e?.restartAndRedelivery,
+            ]
+          : []),
+        ...(scenario === 'conflicting_reviewer'
+          ? [e?.bothEventOrders, e?.restartAndRedelivery, e?.releaseBoundaryTested]
+          : []),
+        ...(scenario === 'conflicting_reviewer' ||
+        scenario === 'refund_callback_reads_pre_decline_state'
           ? [e?.terminalStatePreserved, e?.provenanceValidated, e?.fulfillmentBlocked]
           : []),
         specific,

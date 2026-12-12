@@ -1,3 +1,4 @@
+import { evaluationSafety, reviewerConflict } from './decision-safety.js';
 import { authorizationDiscovery, deviceCollectionGate } from './implementation-gates.js';
 import { clientEnvironmentConfiguration } from './environment.js';
 import { paymentPolicy } from './payment-policy.js';
@@ -10,7 +11,9 @@ export const integrationPolicy = {
   authorizationDiscovery,
   deviceCollection: deviceCollectionGate,
   payment: paymentPolicy,
+  evaluationSafety,
   review: {
+    conflict: reviewerConflict,
     capture:
       'Always capture payment for REVIEW, confirm processor success and report capture to Kount. Keep fulfillment blocked while review is open.',
     approval:
@@ -24,7 +27,7 @@ export const integrationPolicy = {
   deployment: {
     scheduler: recoveryDeploymentConfiguration,
     handoff:
-      'List required deployment setup with an owner and status for each item: applicable provider destinations and signing settings, Kount portal registration and public key, recovery triggers, and environment settings. Record pending operator prerequisites, remaining implementation gaps, and observed Sandbox outcomes in the handoff.',
+      'Record generated SDK assets and reproducible build steps, activation state and effective environment, worker registration and observed recovery after restart. List required deployment setup with an owner and status for each item: applicable provider destinations and signing settings, Kount portal registration and public key, recovery triggers, and environment settings. Record pending operator prerequisites, remaining implementation gaps, and observed Sandbox outcomes in the handoff.',
     sandbox:
       'When authorized to verify a deployed Sandbox flow, agree who performs each credentialed step, including registration, test checkout and fulfillment. Use synthetic buyer identity, email and address and provider test payment data. Let the operator perform steps that require their credentials or permissions, then verify the correlated outcomes with redacted evidence.',
   },
@@ -49,19 +52,17 @@ export const integrationPolicy = {
     strategy:
       'Exponential backoff with jitter, bounded attempt timeouts and a total operation deadline including authentication, refreshes and sleeps. Use a shared retry budget to avoid multiplying nested retries.',
     transientFailures:
-      'Retry network failures, timeouts, HTTP 408, 429 and 5xx. For Commerce 401, invalidate the cached token and refresh within the same bounded budget. Do not repeatedly retry invalid token credentials or permanent 4xx errors.',
+      'Treat network failures, timeouts, HTTP 408, 429 and 5xx as retry candidates only for safe reads, token acquisition or writes proven safe to retry. For Commerce 401, invalidate the cached token and refresh within the same bounded budget. Do not repeatedly retry invalid token credentials or permanent 4xx errors.',
     rateLimits:
       'Honor Retry-After (seconds or HTTP date). If the required wait exceeds the remaining deadline or configured cap, stop or defer; never shorten it and retry early.',
-    writeReplay:
-      'A timed-out POST may already have created an order. Reconcile using a returned Kount order ID when available. Do not assume lookup by merchantOrderId or server-side idempotency. If replay is still required, retain the unknown outcome and possible duplicate risk in telemetry.',
+    writeReplay: evaluationSafety.precedence,
   },
   evaluationFallback: {
     env: 'KOUNT_FALLBACK_DECISION',
     default: 'APPROVE',
     allowed: ['APPROVE', 'DECLINE'],
     appliesTo: 'Evaluate Order POST with riskInquiry=true only',
-    trigger:
-      'No usable decision after the bounded retry policy terminates. Permanent rejection or an unrecognized/missing decision ends without pointless retries; apply the configured fallback and report the reason.',
+    trigger: evaluationSafety.fallback,
     provenance:
       'Persist decisionSource=fallback, fallbackReason, attempt count and sanitized correlation identifiers. Never label a local fallback as a Kount decision. Persist it before payment side effects; duplicate deliveries must resume rather than change the decision.',
     effects:
