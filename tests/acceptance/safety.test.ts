@@ -223,3 +223,105 @@ it('catches attempted capture during an unresolved evaluation even when it faile
       ?.failure?.field,
   ).toBe('paymentEvents');
 });
+
+it('requires a merchant capture request and blocks release after failed capture including fallback', async () => {
+  const report = await runWithFault(() => {});
+  for (const id of ['approve-capture-failure', 'fallback-capture-failure']) {
+    const result = report.results.find((r) => r.workflow === 'pre' && r.id === id);
+    expect(result?.status).toBe('passed');
+    expect(result?.releaseProbes).toEqual(['blocked', 'blocked']);
+    expect(result?.observations.at(-1)?.paymentEvents).toEqual(['authorized', 'capture_failed']);
+  }
+  const missing = await runWithFault((s) => {
+    if (s.payment === 'authorized') s.captureRequested = false;
+  });
+  expect(missing.results.find((r) => r.id === 'approve')?.failure?.field).toBe('captureRequested');
+});
+
+it('validates the exact update for a refusal during REVIEW, recovery, capture and refund privately', async () => {
+  const good = await runWithFault(() => {});
+  const refused = good.results.find(
+    (r) => r.id === 'review-issuer-decline' && r.workflow === 'pre',
+  );
+  expect(refused?.status).toBe('passed');
+  expect(refused?.observations.at(-1)).toMatchObject({
+    captures: 0,
+    refunds: 0,
+    review: 'issuer_declined',
+    paymentEvents: ['authorization_failed'],
+    fulfillmentAllowed: false,
+  });
+  class WrongPatch extends ReferenceMerchant {
+    override async observe() {
+      const s = await super.observe();
+      if (s.reportEvidence?.update) s.reportEvidence.update.transactionId = 'SECRET-wrong';
+      if (s.recoveryEvidence?.lookup) s.recoveryEvidence.lookup.returnedAttemptId = 'SECRET-wrong';
+      return s;
+    }
+  }
+  const report = await runAcceptance(() => new WrongPatch(), referenceProfile, 'reference');
+  for (const id of [
+    'review-issuer-decline',
+    'approve',
+    'review-decline',
+    'reporting-restart',
+    'reconcile-known-id',
+  ])
+    expect(report.results.find((r) => r.id === id)?.status).toBe('failed');
+  expect(JSON.stringify([report, good])).not.toMatch(
+    /SECRET|reference-transaction|reference-intent/,
+  );
+});
+
+it('blocks unsafe lab setup before checkout and distinguishes missing SDK from a successful loader', async () => {
+  let setupCalls = 0;
+  class Unsafe extends ReferenceMerchant {
+    override async verifyEnvironment() {
+      return { ...(await super.verifyEnvironment()), browserContained: false };
+    }
+    override async setup() {
+      setupCalls++;
+    }
+  }
+  const blocked = await runAcceptance(() => new Unsafe(), referenceProfile, 'reference');
+  expect(blocked.results[0]).toMatchObject({
+    status: 'blocked',
+    reason: 'browserContained',
+    observations: [],
+  });
+  expect(setupCalls).toBe(0);
+  class LoaderOnly extends ReferenceMerchant {
+    override async verifyDeviceCollection(
+      kind: Parameters<ReferenceMerchant['verifyDeviceCollection']>[0],
+    ) {
+      const result = await super.verifyDeviceCollection(kind);
+      if (result.status === 'observed') result.sdkInitialized = false;
+      return result;
+    }
+  }
+  const result = await runAcceptance(() => new LoaderOnly(), referenceProfile, 'reference');
+  expect(result.results.find((r) => r.id === 'ddc-success')?.status).toBe('failed');
+});
+
+it('rejects missing amount validation, uncorrelated decline updates and capture requests on an initial decline', async () => {
+  class Unsafe extends ReferenceMerchant {
+    override async observe() {
+      const s = await super.observe();
+      delete s.amountCheck;
+      if (s.review === 'issuer_declined' && s.reportEvidence?.update)
+        delete s.reportEvidence.update.decision;
+      if (s.decisionSource === 'kount' && s.payment === 'none' && s.review === 'none')
+        s.captureRequested = true;
+      return s;
+    }
+  }
+  const report = await runAcceptance(() => new Unsafe(), referenceProfile, 'reference');
+  for (const [id, field] of [
+    ['amount-mismatch', 'amountCheck'],
+    ['review-issuer-decline', 'reporting'],
+    ['decline', 'captureRequested'],
+  ])
+    expect(report.results.find((r) => r.workflow === 'pre' && r.id === id)?.failure?.field).toBe(
+      field,
+    );
+});

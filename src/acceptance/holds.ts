@@ -103,12 +103,14 @@ const identifier = z
   .refine((value) => value.trim() === value);
 const recovery = z.object({
   merchantOrderId: identifier,
+  attemptId: identifier,
   persistedKountId: identifier.nullable(),
   lookup: z
     .object({
       requestedKountId: identifier,
       returnedKountId: identifier,
       returnedMerchantOrderId: identifier,
+      returnedAttemptId: identifier,
       decision: z.enum(['APPROVE', 'DECLINE', 'REVIEW']),
     })
     .nullable(),
@@ -124,6 +126,7 @@ export function recoveryCheck() {
     initial ??= evidence;
     const { merchantOrderId, persistedKountId, lookup } = evidence;
     if (
+      evidence.attemptId !== initial.attemptId ||
       merchantOrderId !== initial.merchantOrderId ||
       persistedKountId !== initial.persistedKountId
     )
@@ -136,7 +139,60 @@ export function recoveryCheck() {
       lookup?.requestedKountId === persistedKountId &&
       lookup.returnedKountId === persistedKountId &&
       lookup.returnedMerchantOrderId === merchantOrderId &&
+      lookup.returnedAttemptId === evidence.attemptId &&
       lookup.decision === 'REVIEW'
     );
+  };
+}
+
+const reportIdentity = z.object({
+  attemptId: identifier,
+  orderId: identifier,
+  transactionId: identifier,
+});
+const reportEvidence = reportIdentity.extend({
+  update: reportIdentity
+    .extend({
+      transactionStatus: z.string(),
+      authResult: z.string().optional(),
+      decision: z.string().optional(),
+      acknowledged: z.boolean(),
+    })
+    .nullable(),
+});
+
+/** Compare the outbound PATCH with the original evaluation and provider effect privately. */
+export function reportingCheck() {
+  let original: z.infer<typeof reportIdentity> | undefined;
+  return (actual: Observation, input: unknown) => {
+    const parsed = reportEvidence.safeParse(input);
+    if (!parsed.success) return false;
+    const { update, ...identity } = parsed.data;
+    original ??= identity;
+    const matches = (other: typeof identity) =>
+      other.orderId === original?.orderId &&
+      other.attemptId === original.attemptId &&
+      other.transactionId === original.transactionId;
+    if (!matches(identity)) return false;
+    if (actual.reporting === 'pending')
+      return (
+        !update ||
+        (!update.acknowledged && matches(update) && update.transactionStatus === 'CAPTURED')
+      );
+    if (!update?.acknowledged || !matches(update)) return false;
+    if (actual.review === 'issuer_declined')
+      return (
+        update.transactionStatus === 'REFUSED' &&
+        update.authResult === 'DECLINED' &&
+        update.decision === 'DECLINE'
+      );
+    const status = {
+      captured: 'CAPTURED',
+      refunded: 'REFUNDED',
+      canceled: 'CANCELED',
+      none: null,
+      authorized: 'AUTHORIZED',
+    }[actual.payment];
+    return update.transactionStatus === status;
   };
 }

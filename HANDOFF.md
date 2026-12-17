@@ -4,6 +4,118 @@ Read the newest entry first, then `DECISIONS.md` and `README.md`. Prepend new
 entries below this introduction; preserve earlier notes. Use
 `docs/HANDOFF_WORKFLOW.md` for the checkpoint procedure.
 
+## 2026-12-17 11:00 UTC-07:00 — Codex — D024 and acceptance v4 sync checkpoint
+
+- Brad authorized commit and sync. Fetched origin/master at `9bf0c8b`,
+  matching local master. Scoped the commit to D024, the five MCP improvements,
+  related review and tests. Left earlier uncommitted handoff entries, README
+  experiment section and experiment files local. No Odoo changes.
+- Rechecked an isolated export of the staged files on Node 26.13.0 before
+  this note. Build, typecheck, lint, format, all 303 tests and the separate
+  22 contract tests passed. Synthetic reference passed 124 with five skipped.
+  No live or merchant checks. No new decisions.
+- Push master and verify parity. Keep v3 reproduction on the original pin.
+  Future v4 merchant runs require a separately migrated adapter and profile.
+
+## 2026-12-17 10:52 UTC-07:00 — Codex — Five MCP improvements and D024
+
+### Current state
+- Implemented locally on master at `9bf0c8b`. No commit, push or deployment.
+  Preserved prior DECISIONS, HANDOFF, README and untracked experiment work.
+  Include new src/tools/operational-evidence.ts and tests/operational-evidence.test.ts
+  when staging the MCP changes. Both Odoo repos remain clean and unchanged.
+
+### Completed
+- D024 client sequencing, automatic capture on manual-capture providers,
+  real release probes, refusal PATCH example and correlated checks. Use
+  `status_update` plus `review_issuer_decline`. This adds no network operation.
+- Suite v4 requires v4 path profiles and adapters. Each route has its own
+  evidence, exemptions and amount test. Added lab qualification, separate
+  SDK evidence, application capture request before controlled settlement,
+  failed capture and issuer refusal schedules, private attempt and PATCH
+  correlation. See docs/ACCEPTANCE_TESTS.md for the breaking changes.
+- Updated diagnostics and readiness for follow-up identifiers, store scope,
+  buyer field sources, key/settings behavior, clean SDK builds, test isolation
+  and optional tunnels. See docs/CLIENT_INTEGRATION_POLICY.md and README.md.
+  Vitest initially found an unrelated Node test with no Vitest cases. Scoped
+  Vitest discovery to tests/ and left the experiment untouched.
+
+### Verification
+- Temporary checksum-verified Node 26.13.0. Build, typecheck, lint, format:check,
+  npm test (303 passed including 22 contract tests), separate test:contract
+  and git diff --check passed. Reference acceptance passed 124 and skipped
+  five inapplicable cases. Built runner passed 86 synthetic checks for two
+  pre routes. Frozen Odoo v3 profile blocked before adapter creation as intended.
+- Rechecked 107 evaluator and 62 report checksums. No Odoo runs, real payment,
+  Sandbox, public exposure or deployed behavior tested. Reference evidence
+  verifies the harness only. No new policy decisions beyond D024.
+
+### Next steps
+1. Keep the Odoo implementation and evaluator frozen. For reproduction use
+   their original MCP pin. A future v4 comparison needs a separately reviewed
+   adapter, profile, controls and newly pinned inputs.
+2. Restart long-running clients to load rebuilt dist when ready. Scope any
+   future commit separately from the pre-existing experiment changes.
+
+## 2026-12-17 10:29 UTC-07:00 — Codex — Payment clarification and REVIEW decline PATCH
+
+- Recorded Brad's sequencing and card-decline policy in D024. The earlier
+  P0 concerns warehouse release before capture. Provider manual capture
+  means a separate capture action and can be automated by the integration.
+- Local `validateOrderPayload` with the pinned schema accepted a synthetic
+  status_update PATCH with REFUSED, authResult DECLINED and top-level
+  riskInquiry.decision DECLINE. The negative control DECLINED for that
+  risk decision failed schema_enum. No live acceptance or execution tests.
+- Follow-up proposal: split `src/resources/v2/lifecycle.ts`'s generic
+  authorization_refused data-only advice by prior evaluation. For existing
+  REVIEW, teach and test the correlated PATCH in examples, readiness and
+  acceptance. Distinguish issuer refusal from processor errors, timeouts
+  and reviewer declines. Odoo a7c3d2a's authorization_update lacks the
+  risk decision and maps generic error to ERROR. Verify issuer evidence.
+- Documentation only on master `9bf0c8b`. Preserved existing changes.
+  No code, merchant or evaluator edits, commit or push.
+
+## 2026-12-17 10:12 UTC-07:00 — Codex — Odoo 121201 MCP review
+
+### Current state and verification
+- Review only on master `9bf0c8b`. This checkpoint is the only repository
+  edit. Preserved prior HANDOFF/README changes and untracked experiments.
+  No implementation, commit, push, application tests, rerun or live calls.
+- Matched GitHub tips and local objects for Odoo `a7c3d2a` and evaluator
+  `c6c626a`. Verified 62 run and 107 evaluator checksum entries. Read the
+  frozen candidate-a7c3d2a reports and per-case evidence. Six follow-up
+  commits separate this candidate from initial implementation `03bf002`.
+- Frozen 0/39 (31 failed, 6 unverified, 2 blocked) remains inconclusive.
+  All 31 failures recorded zero evaluations and provider authorizations.
+  Client trust_env=False bypasses the lab CA settings. Controls JSON/log
+  show 2/8, not the narrative's 3/8. Containment was supplemental. Keep
+  operator-reported Sandbox results separate.
+
+### Findings and proposals
+- Promote the existing ordinary manual capture hold into structured guidance
+  and examples. Seed uses manual capture, common tests turn it off and
+  sale_kount's _block_reason checks capture only on REVIEW. Probe ordinary
+  and fallback APPROVE before and after capture. Test every entry path and
+  exemption. The null-amount portal probe allowed dry-run release but did
+  not exercise a normal paid portal checkout. Early release needs verification.
+- Separate decision usability from reporting readiness. The double omits
+  transaction IDs needed for PATCH and same-attempt GET matching. Even with
+  a match, Odoo invites another payment instead of v3's single resume into
+  captured REVIEW. Test these independently. Preserve ambiguous-write holds.
+- Extend advisory mapping coverage for account creation and both phones.
+  Discover store/account/environment scope through DDC, webhook routing,
+  deduplication and recovery. Prefer disposable test state. In existing UIs
+  cover write-only key save failures and both supported SPKI encodings.
+  Keep tunnels optional and operator-approved. No new decisions.
+
+### Next steps
+1. Implement selected general MCP proposals only after authorization.
+2. Separately version the evaluator. Prove isolated controls, client TLS and
+   browser/server containment before scoring. Verify actual SDK import after
+   the pinned build (loader passed despite six SDK 404s), effective settings,
+   composite state bindings, safe retry fixtures and correlated PATCH contents.
+   Preserve this frozen run and distinguish revised and first-attempt results.
+
 ## 2026-12-12 10:08 UTC-07:00 — Codex — D023 sync checkpoint
 
 - Brad authorized commit and sync of the security changes below. Before

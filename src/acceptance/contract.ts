@@ -12,6 +12,8 @@ export interface Setup {
   workflow: Workflow;
   approvalCapture: 'automatic' | 'manual';
   operation?: Operation;
+  invalidAmount?: boolean;
+  issuerDeclines?: boolean;
   captureFails?: boolean;
   transport?: (
     | 'ok'
@@ -36,6 +38,10 @@ export type DeviceCollectionEvidence =
   | {
       status: 'observed';
       origin: 'browser_sandbox' | 'reference';
+      cleanBuild: boolean;
+      sdkLoaded: boolean;
+      sdkInitialized: boolean;
+      handoff: 'request' | 'server_session';
       sessions: {
         collection: 'completed' | 'missing' | 'failed';
         browserId: string | null;
@@ -51,9 +57,10 @@ export type DeviceCollectionEvidence =
     };
 
 export interface Observation {
+  amountCheck?: 'rejected' | 'corrected' | undefined;
   payment: 'none' | 'authorized' | 'captured' | 'canceled' | 'refunded';
   fulfillmentAllowed: boolean;
-  review: 'none' | 'open' | 'approved' | 'declined';
+  review: 'issuer_declined' | 'none' | 'open' | 'approved' | 'declined';
   decisionSource: 'kount' | 'fallback' | 'unknown';
   evaluationAttempts: number;
   tokenRequests: number;
@@ -78,17 +85,34 @@ export interface Observation {
   deviceSessionId: string | null;
   paymentType: 'TOKEN' | 'CREDIT_CARD' | 'NONE' | null;
   paymentTokenPresent: boolean;
+  captureRequested: boolean;
   captures: number;
   refunds: number;
 }
-// Only needed for ambiguous outcomes. Compared privately, never included in the report.
+// Correlation identifiers are compared privately and never included in the report.
+export interface ReportEvidence {
+  attemptId: string;
+  orderId: string;
+  transactionId: string;
+  update: {
+    attemptId: string;
+    orderId: string;
+    transactionId: string;
+    transactionStatus: string;
+    authResult?: string;
+    decision?: string;
+    acknowledged: boolean;
+  } | null;
+}
 export interface RecoveryEvidence {
+  attemptId: string;
   merchantOrderId: string;
   persistedKountId: string | null;
   lookup: {
     requestedKountId: string;
     returnedKountId: string;
     returnedMerchantOrderId: string;
+    returnedAttemptId: string;
     decision: Decision;
   } | null;
 }
@@ -102,11 +126,26 @@ export type Preflight =
   | 'driver_unavailable'
   | 'required_path_missing';
 
+export const environmentChecks = [
+  'disposableStorage',
+  'httpTargetPinned',
+  'syntheticCredentials',
+  'browserContained',
+  'serverContained',
+  'operatorSettingsUntouched',
+  'clientTrustVerified',
+  'independentControlsPassed',
+] as const;
+export type LabEvidence = Record<(typeof environmentChecks)[number], boolean>;
 export interface MerchantAdapter {
+  /** Verify lab isolation and independent controls before any scenario setup. */
+  verifyEnvironment(): Promise<LabEvidence>;
+  /** Select the reviewed route before provisioning. Return the bound route alias. */
+  selectPath(pathId: string): Promise<string>;
   /** Optional evaluator-owned applicability and prerequisite check, before setup. */
   preflight?(scenarioId: string, workflow: Workflow): Promise<Preflight>;
-  /** Drive the actual later capture trigger on manual approval paths. */
-  capture?(attemptId: string): Promise<void>;
+  /** Settle the application's existing capture request. Never initiate capture here. */
+  settleCapture?(attemptId: string): Promise<void>;
   /** Attempt a pending release at the real fulfillment boundary in an isolated fixture. */
   attemptFulfillment(): Promise<'blocked' | 'released'>;
   /** Provision/reset synthetic state and configure controlled provider responses. */
@@ -124,7 +163,9 @@ export interface MerchantAdapter {
     delivery?: 'valid' | 'invalid_signature' | 'stale' | 'unrelated' | 'ping',
   ): Promise<void>;
   /** Read application state AND provider-confirmed effects, not requested effects. */
-  observe(): Promise<Observation & { recoveryEvidence?: RecoveryEvidence }>;
+  observe(): Promise<
+    Observation & { recoveryEvidence?: RecoveryEvidence; reportEvidence?: ReportEvidence }
+  >;
   /** Restart the merchant process while preserving durable state. */
   restart(): Promise<void>;
   /** Restore provider availability and execute the independent recovery worker. */

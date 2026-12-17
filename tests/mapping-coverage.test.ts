@@ -102,3 +102,30 @@ it('does not silently accept invented partial data or duplicate inventory entrie
     }).success,
   ).toBe(false);
 });
+
+it('distinguishes guest, order time and wrong-person phone mappings without collecting buyer data', () => {
+  const assess = (field: string, source: string, mapped = true, samePerson?: boolean) =>
+    assessMappingCoverage(
+      mappingCoverage.parse({
+        fields: [
+          {
+            field,
+            source,
+            mapped,
+            samePerson,
+            availability: mapped ? 'available' : 'unavailable',
+            semanticsVerified: true,
+          },
+        ],
+      }),
+    ).fields.find((e) => e.field === field)?.status;
+  expect(assess('account_creation', 'account')).toBe('mapped');
+  expect(assess('account_creation', 'order')).toBe('unsupported_mapping');
+  expect(assess('account_creation', 'guest', false)).toBe('not_applicable');
+  expect(assess('account_creation', 'guest')).toBe('unexpected_mapping');
+  expect(assess('billing_phone', 'invalid')).toBe('unsupported_mapping');
+  expect(assess('recipient_phone', 'parent', true, false)).toBe('unsupported_mapping');
+  expect(assess('recipient_phone', 'parent', true, true)).toBe('mapped');
+  expect(assess('recipient_phone', 'parent')).toBe('unverified');
+  expect(assess('billing_phone', 'direct')).toBe('mapped');
+});

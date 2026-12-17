@@ -8,7 +8,7 @@ import { sandbox } from '../resources/v2/environment.js';
 export const generateInput = z.strictObject({
   scenario: z.enum(['basic_purchase', 'physical_goods', 'digital_goods']),
   mode: z.enum(orderModes).optional(),
-  failedAttempt: z.enum(['issuer_decline', 'radar_block']).optional(),
+  failedAttempt: z.enum(['issuer_decline', 'radar_block', 'review_issuer_decline']).optional(),
   includeOptionalFields: z.boolean().optional(),
 });
 export function generateOrderExample(
@@ -16,7 +16,10 @@ export function generateOrderExample(
   validation: ValidationService,
 ) {
   const mode = input.mode ?? 'evaluation';
-  if (input.failedAttempt && mode !== 'data_only')
+  const reviewRefusal = input.failedAttempt === 'review_issuer_decline';
+  if (reviewRefusal && mode !== 'status_update')
+    return { status: 'blocked', reason: 'An existing REVIEW requires status_update PATCH.' };
+  if (input.failedAttempt && !reviewRefusal && mode !== 'data_only')
     return { status: 'blocked', reason: 'Failed-attempt examples require data_only mode.' };
 
   const digital = input.scenario === 'digital_goods';
@@ -53,7 +56,7 @@ export function generateOrderExample(
     submittedOrder.userIp = '192.0.2.10';
     submittedOrder.customFields = { syntheticExample: true };
   }
-  if (input.failedAttempt) {
+  if (input.failedAttempt && !reviewRefusal) {
     const radar = input.failedAttempt === 'radar_block';
     transaction.transactionStatus = 'REFUSED';
     transaction.authorizationStatus = radar
@@ -72,8 +75,14 @@ export function generateOrderExample(
     request.method === 'PATCH'
       ? {
           merchantOrderId: submittedOrder.merchantOrderId,
+          ...(reviewRefusal ? { riskInquiry: { decision: 'DECLINE' } } : {}),
           transactions: [
-            { transactionId: 'synthetic-kount-transaction-id', transactionStatus: 'CAPTURED' },
+            {
+              transactionId: 'synthetic-kount-transaction-id',
+              ...(reviewRefusal
+                ? { transactionStatus: 'REFUSED', authorizationStatus: { authResult: 'DECLINED' } }
+                : { transactionStatus: 'CAPTURED' }),
+            },
           ],
         }
       : submittedOrder;
@@ -108,9 +117,11 @@ export function generateOrderExample(
             'includeOptionalFields adds a curated subset. Timestamp fields are omitted because the specification conflicts with its own examples.',
             'Item quantity uses the declared integer type; the published string example conflicts with that type.',
           ]),
-      ...(input.failedAttempt
-        ? ['Failed-attempt mapping follows the OpenShop hosted Stripe Checkout example.']
-        : []),
+      ...(reviewRefusal
+        ? [integrationPolicy.paymentSequencing.issuerDecline]
+        : input.failedAttempt
+          ? ['Failed-attempt mapping follows the OpenShop hosted Stripe Checkout example.']
+          : []),
       'Session/order identifiers are illustrative constants; generate appropriate identifiers in your application.',
     ],
   };

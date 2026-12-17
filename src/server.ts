@@ -135,7 +135,7 @@ export function createServer(schemaPath?: string): McpServer {
   );
   register(
     'generate_order_example',
-    'Generate a validated synthetic evaluation, data-only, or status-update order example, including optional issuer-decline and Radar-block fixtures.',
+    'Generate a validated synthetic evaluation, data-only, or status-update order example, including issuer-decline and Radar-block fixtures. Use failedAttempt=review_issuer_decline with status_update for a card refusal during REVIEW.',
     generateInput,
     (input) => generateOrderExample(input, validation),
   );

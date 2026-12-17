@@ -58,7 +58,21 @@ it('recognizes durable recovery after a request budget or restart and confirmed 
       }).checks,
     ).toMatchObject({ recoveryDisposition: 'verified', paymentEffectsNotRepeated: 'verified' });
     expect(
-      assess({ operation, state: 'confirmed', lastOutcome: 'acknowledged' }).reportingConfirmed,
+      assess({
+        operation,
+        state: 'confirmed',
+        lastOutcome: 'acknowledged',
+        ...(operation === 'update_order'
+          ? {
+              updateCorrelation: {
+                sameOrder: true,
+                sameAttempt: true,
+                sameTransaction: true,
+                expectedOutcome: true,
+              },
+            }
+          : {}),
+      }).reportingConfirmed,
     ).toBe('verified');
   }
   const guide = new DocumentationService().get('authorization_updates');
@@ -66,4 +80,24 @@ it('recognizes durable recovery after a request budget or restart and confirmed 
     guide.status === 'available' &&
       guide.reportingRecovery!.fixtures.some((fixture) => fixture.scenario.includes('restart')),
   ).toBe(true);
+});
+
+it('separates an acknowledged PATCH from confirmation of the intended effect', () => {
+  const result = assess({
+    operation: 'update_order',
+    state: 'confirmed',
+    lastOutcome: 'acknowledged',
+    updateCorrelation: {
+      sameOrder: true,
+      sameAttempt: true,
+      sameTransaction: false,
+      expectedOutcome: true,
+    },
+  });
+  expect(result.reportingConfirmed).toBe('failed');
+  expect(result.action).toBe('reconcile_or_escalate');
+  expect(
+    assess({ operation: 'update_order', state: 'confirmed', lastOutcome: 'acknowledged' })
+      .reportingConfirmed,
+  ).toBe('unverified');
 });

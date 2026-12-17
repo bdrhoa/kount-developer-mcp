@@ -1,3 +1,4 @@
+import { operationalEvidence, assessOperations } from './operational-evidence.js';
 import { acceptanceProfile } from '../acceptance/profile.js';
 import { providerDelivery, assessProviderDelivery } from './provider-delivery.js';
 import { reliabilityEvidence, assessReliability } from './reliability-evidence.js';
@@ -32,6 +33,7 @@ export const readinessInput = z.strictObject({
   reporting: reportingEvidence.optional(),
   integrationEvidence: integrationEvidence.optional(),
   authorizationDiscovery: acceptanceProfile.optional(),
+  operationalEvidence: operationalEvidence.optional(),
   capabilities: z.array(z.enum(capabilities)).max(50),
   evidence: z
     .partialRecord(
@@ -91,6 +93,10 @@ export function checkIntegrationReadiness(
   }));
   return {
     assessment: 'self_report_only',
+    operationalChecks: assessOperations(
+      input.operationalEvidence,
+      configuration.configurationUiAvailable,
+    ),
     providerDelivery: provider,
     ...(input.reliability ? { reliability: assessReliability(input.reliability) } : {}),
     ...(input.mappingCoverage

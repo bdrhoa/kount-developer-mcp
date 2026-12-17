@@ -148,9 +148,9 @@ export function assessHostedCheckout(input: z.infer<typeof hostedCheckoutEvidenc
         break;
       case 'DECLINE':
         paymentOutcome =
-          reviewer === 'DECLINE' ? payment.state === 'refunded' : payment.state === 'canceled';
-        if (reviewer === 'DECLINE' && payment.state === 'refund_pending')
-          paymentOutcome = undefined;
+          correlatedEvidence.checks.paymentOutcome === 'unverified'
+            ? undefined
+            : correlatedEvidence.checks.paymentOutcome === 'verified';
         break;
       case 'REVIEW':
         paymentOutcome = payment.state === 'captured';
@@ -267,6 +267,7 @@ export function adaptHostedCheckout(input: z.infer<typeof hostedCheckoutEvidence
     paymentId: input.paymentIntentId,
     provider: 'stripe',
     authorizationFlow: 'post' as const,
+    authorizationHold: input.flow?.authorizationHold,
     lifecycleEvent: input.lifecycleEvent,
     expectedEndpointId: input.expectedEndpointId ?? input.endpoint?.id,
     event: input.delivery

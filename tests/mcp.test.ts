@@ -359,6 +359,36 @@ describe('MCP over actual stdio', () => {
       const call = (name: string, args: Record<string, unknown>) =>
         client.callTool({ name, arguments: args });
 
+      expect(
+        await call('generate_order_example', {
+          scenario: 'basic_purchase',
+          mode: 'status_update',
+          failedAttempt: 'review_issuer_decline',
+        }),
+      ).toMatchObject({
+        structuredContent: {
+          request: { method: 'PATCH' },
+          payload: { riskInquiry: { decision: 'DECLINE' } },
+        },
+      });
+      expect(
+        await call('check_integration_readiness', {
+          capabilities: [],
+          operationalEvidence: { sdk: { assetLoaded: false } },
+          mappingCoverage: {
+            fields: [
+              {
+                field: 'account_creation',
+                source: 'guest',
+                mapped: false,
+                availability: 'not_applicable',
+              },
+            ],
+          },
+        }),
+      ).toMatchObject({
+        structuredContent: { operationalChecks: { sdk: { status: 'failed' } }, ready: null },
+      });
       for (const [failedAttempt, authResult] of [
         ['issuer_decline', 'DECLINED'],
         ['radar_block', 'UNKNOWN'],

@@ -1,3 +1,4 @@
+import { paymentSequencing } from './lifecycle.js';
 import { evaluationSafety, reviewerConflict } from './decision-safety.js';
 export const topics = [
   'authentication',
@@ -152,6 +153,7 @@ export const guidance: Record<Topic, Guidance> = {
       'In a pre-authorization flow, report the subsequent authorization result and verification responses. The Update Order schema also includes transaction status and reversal fields. The Commerce API provides a separate batch reversal operation.',
     ],
     recommendations: [
+      paymentSequencing.issuerDecline,
       'Retain the returned order identifier and test the selected payment lifecycle with Kount. Confirm identifier spelling and decision vocabulary where the guide conflicts with the schema.',
       'In a post-authorization flow, send the known authorization outcome with the initial evaluation. Maintainer policy: always capture REVIEW payments, keep fulfillment blocked, and issue a refund through the payment provider after a verified reviewer decline. Keep fulfillment blocked and record a refund as complete only after provider confirmation.',
       'For hosted Stripe Checkout, check the refund reason before use. A fraudulent refund can affect later Radar decisions for the same identities.',

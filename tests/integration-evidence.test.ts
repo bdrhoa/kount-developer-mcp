@@ -175,3 +175,83 @@ it('keeps a manual approval pending until capture without weakening REVIEW', () 
     }).checks.reviewCapture,
   ).toBe('failed');
 });
+
+it('requires a correlated issuer refusal PATCH for an existing REVIEW, even if a reviewer later approves', () => {
+  const refusal = {
+    attemptId: 'a',
+    orderId: 'o',
+    transactionId: 't',
+    decision: 'DECLINE',
+    authResult: 'DECLINED',
+    transactionStatus: 'REFUSED',
+    acknowledged: true,
+  };
+  const assess = (patch: unknown, issuerDeclined = true, fulfillmentAllowed = false) =>
+    assessIntegrationEvidence(
+      integrationEvidence.parse({
+        attemptId: 'a',
+        authorizationFlow: 'pre',
+        evaluation: { attemptId: 'a', orderId: 'o', transactionId: 't', decision: 'REVIEW' },
+        payment: { id: 'p', attemptId: 'a', state: 'refused', issuerDeclined, fulfillmentAllowed },
+        refusalPatch: patch,
+      }),
+    ).checks;
+  expect(assess(refusal)).toMatchObject({
+    issuerDeclinePatch: 'verified',
+    reviewCapture: 'not_applicable',
+    paymentOutcome: 'verified',
+    fulfillment: 'verified',
+  });
+  expect(assess(undefined).issuerDeclinePatch).toBe('unverified');
+  for (const change of [
+    { transactionId: 'other' },
+    { orderId: 'other' },
+    { attemptId: 'other' },
+    { acknowledged: false },
+    { decision: 'APPROVE' },
+    { authResult: 'ERROR' },
+  ])
+    expect(assess({ ...refusal, ...change }).issuerDeclinePatch).toBe('failed');
+  expect(assess(refusal, false).issuerDeclinePatch).toBe('failed');
+  expect(assess(refusal, true, true).fulfillment).toBe('failed');
+});
+
+it('checks initial declines against the payment stage in both readiness views', () => {
+  for (const [authorizationHold, state, status] of [
+    [false, 'refunded', 'verified'],
+    [false, 'canceled', 'failed'],
+    [true, 'canceled', 'verified'],
+    [true, 'refunded', 'failed'],
+  ] as const) {
+    const r = assessHostedCheckout({
+      checkoutId: 'a',
+      paymentIntentId: 'p',
+      holdMarker: true,
+      flow: { authorizationHold },
+      endpoint: { id: 'endpoint', subscribedEvents: [] },
+      delivery: {
+        eventId: 'e',
+        checkoutId: 'a',
+        paymentIntentId: 'p',
+        endpointId: 'endpoint',
+        eventType: 'checkout.session.completed',
+        outcome: 'accepted',
+      },
+      kountOrder: { orderId: 'o', eventId: 'e', decision: 'DECLINE' },
+      payment: { paymentIntentId: 'p', state, fulfillmentAllowed: false },
+    });
+    expect(r.checks.paymentOutcome).toBe(status);
+    expect(r.correlatedEvidence.checks.paymentOutcome).toBe(status);
+  }
+});
+
+it('asks for the reason when a REVIEW payment is refused without issuer evidence', () => {
+  const result = assessIntegrationEvidence({
+    attemptId: 'a',
+    authorizationFlow: 'pre',
+    evaluation: { attemptId: 'a', orderId: 'o', decision: 'REVIEW' },
+    payment: { attemptId: 'a', id: 'p', state: 'refused', fulfillmentAllowed: false },
+  });
+  expect(result.checks.issuerDeclinePatch).toBe('unverified');
+  expect(result.checks.fulfillment).toBe('verified');
+});

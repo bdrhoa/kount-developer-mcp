@@ -31,12 +31,25 @@ export const lifecyclePaymentStates: Partial<Record<LifecycleEvent, string[]>> =
   refund_pending: ['refund_pending'],
   refund_failed: ['refund_failed'],
 };
+export const paymentSequencing = {
+  pre: 'Prefer evaluation before payment. APPROVE or REVIEW triggers authorization and automatic capture. Initial DECLINE bypasses payment entirely.',
+  post_delayed_capture:
+    'Prefer authorization only until evaluation returns. Automatically capture APPROVE or REVIEW. Void the authorization on initial DECLINE.',
+  post_immediate_capture:
+    'If authorization cannot be separated from capture, refund an initial DECLINE. Never capture again.',
+  release:
+    'A manual-capture provider needs an integration-driven capture request. Never wait for staff. Test the effective merchant settings. Block release until confirmed capture, including fallback APPROVE. REVIEW additionally requires verified reviewer approval. Refund captured funds once on verified reviewer decline and confirm the refund.',
+  issuerDecline:
+    'On confirmed card issuer refusal during REVIEW, PATCH the same Kount order and transaction with transactionStatus REFUSED, authorizationStatus.authResult DECLINED and top-level riskInquiry.decision DECLINE. Preserve original REVIEW and refusal provenance. No new evaluation, capture, refund or fulfillment. A late approval cannot release unpaid goods. Never infer issuer refusal from a timeout, processor error, fraud block or failed capture.',
+} as const;
+
 export const additionalLifecycleFixtures = [
   {
     event: 'authorization_refused',
     payment: 'refused',
     fulfillmentAllowed: false,
-    kountFeedback: 'Report the failed attempt as data-only; no risk decision is required.',
+    kountFeedback:
+      'Use a data-only POST only for an attempt without an existing Kount order. For an existing order PATCH its outcome. During REVIEW also set riskInquiry.decision to DECLINE on confirmed issuer refusal.',
   },
   {
     event: 'authorization_canceled',

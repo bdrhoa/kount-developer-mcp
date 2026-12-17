@@ -55,6 +55,100 @@ missing identifiers and failed collection. Source review and a synthetic test of
 server-side forwarding provide implementation evidence. Browser-to-Sandbox
 verification also requires successful runtime collection and correlation.
 
+## Payment and fulfillment under D024
+
+Prefer evaluation before payment. In every workflow the application requests
+capture automatically when needed, including on a manual-capture provider.
+Confirm capture before releasing goods. A verified reviewer approval releases
+a captured REVIEW without another capture. A reviewer decline requires one
+refund of captured funds and confirmation before reporting REFUNDED.
+
+| Evaluation timing             | APPROVE or REVIEW       | Initial DECLINE         |
+| ----------------------------- | ----------------------- | ----------------------- |
+| Before authorization          | Authorize, then capture | Skip payment processing |
+| Authorized, awaiting capture  | Capture                 | Void authorization      |
+| Immediate capture unavoidable | Keep existing capture   | Refund                  |
+
+A REVIEW blocks release until verified approval. Test ordinary and fallback
+APPROVE before and after capture with the actual merchant settings. Probe the
+real release action with pending and failed captures. In readiness evidence
+for an initial post-authorization decline set `integrationEvidence.authorizationHold`
+or `hostedCheckout.flow.authorizationHold` true for void and false for refund.
+
+When the issuer declines authorization during REVIEW, keep the original
+decision and refusal in history. Never capture, refund or release this attempt.
+PATCH the existing Kount order. Generate the example using
+`{"scenario":"basic_purchase","mode":"status_update","failedAttempt":"review_issuer_decline"}`.
+
+```json
+{
+  "riskInquiry": { "decision": "DECLINE" },
+  "transactions": [
+    {
+      "transactionId": "synthetic-kount-transaction-id",
+      "transactionStatus": "REFUSED",
+      "authorizationStatus": { "authResult": "DECLINED" }
+    }
+  ]
+}
+```
+
+The risk decision is in the body. Do not request a second evaluation. A timeout,
+processor error, fraud block or capture error alone cannot establish issuer refusal.
+In `integrationEvidence`, supply the original evaluation with `transactionId`,
+`payment.state: "refused"`, `payment.issuerDeclined: true` and `refusalPatch`
+with matching redacted `attemptId`, `orderId`, `transactionId`, `transactionStatus`,
+`authResult`, `decision` and `acknowledged`. Check `issuerDeclinePatch` separately
+from the payment result. For a refusal before any Kount order exists, a data-only
+POST remains an option.
+
+A usable decision can lack the transaction ID needed for PATCH. Examine
+`responseDiagnostics.transactionUpdate`, match merchant attempt and Kount IDs
+and resolve ambiguity through a correlated read or escalate. A known-ID recovery
+must resume the same attempt once. Preserve the hold if safe resumption is impossible.
+For confirmed `update_order` reporting, also supply `reporting.updateCorrelation`
+with `sameOrder`, `sameAttempt`, `sameTransaction` and `expectedOutcome`. An
+acknowledgment by itself leaves confirmation unverified.
+
+## Operational evidence
+
+Supply only boolean checks under readiness `operationalEvidence`. Missing checks
+remain unverified. These are caller reports, separate from independent acceptance.
+
+| Group       | Checks                                                                                                                                                         |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scope`     | `orderBound`, `channelMapped`, `overridesChecked`, `ddcScoped`, `tokensScoped`, `uniqueEndpoint`, `crossStoreRejected`, `deduplicationScoped`, `recoveryBound` |
+| `settings`  | `blankPreservesSecret`, `explicitClear`, `failedSaveExplained`, `effectiveSourceVisible`, `nextOperationVerified`                                              |
+| `keys`      | `bareSpki`, `pem`, `sameFingerprint`, `malformedRejected`                                                                                                      |
+| `sdk`       | `cleanBuild`, `assetLoaded`, `initialized`, `collectionCompleted`, `handoffMatched`, `evaluationMatched`, `sandboxDeviceAttached`                              |
+| `isolation` | `disposableStorage`, `httpTargetPinned`, `syntheticCredentials`, `browserContained`, `serverContained`, `operatorSettingsUntouched`                            |
+| `tunnel`    | `operatorApproved`, `routeOnly`, `connected`, `shutdownVerified`                                                                                               |
+
+Use `multiStore: false` for a single store and `tunnelUsed: false` if no tunnel
+is used. Use `configuration.configurationUiAvailable: false` when there is no UI.
+Where multiple stores share an application, bind DDC, credentials, webhook key,
+event identity, channel and recovery to the order's store, account and environment.
+Verify two stores, conflicting overrides and delayed events after configuration
+changes. Reject ambiguous routing. Test bare SPKI and equivalent PEM using a
+synthetic 4096-bit fixture. In existing UIs keep secrets write-only, retain on
+blank, clear explicitly and explain which field needs re-entry after failed saves.
+
+Build the pinned SDK from a clean checkout. Verify the served asset, import,
+initialization and collection separately. Surface asset failures in health checks.
+Use disposable databases and volumes with HTTP workers pinned to the test target.
+Never overwrite or snapshot operator credentials. Deny external traffic by
+default for browser and server. Synthetic signed events can test ordering and
+duplicate handling locally. A tunnel is optional. Obtain explicit approval and
+expose only the webhook POST path, verify connectivity and shut down afterward.
+
+In `mappingCoverage.fields` or validation `coverage.fields`, use `account_creation`
+with source `account` for the registered buyer's creation timestamp. Source
+`order` is inappropriate. For `guest`, omit the entire account. For `billing_phone`
+and `recipient_phone`, prefer `direct`. Use `parent` only for an absent number
+with `samePerson: true`. Validate in the storefront and omit `invalid` or
+`missing` values. Keep timestamps and phone numbers out of readiness evidence.
+Optional omissions remain advisory.
+
 ## Decide whether an evaluation can be retried
 
 Persist the evaluation intent and stable attempt identifiers before sending.

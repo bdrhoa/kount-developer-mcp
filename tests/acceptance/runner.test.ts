@@ -143,7 +143,7 @@ it('blocks missing, malformed and ambiguous discovery before creating any adapte
     [undefined, 'missing'],
     [{ ...referenceProfile, workflows: [{ workflow: 'pre', evidence: {} }] }, 'invalid'],
     [
-      { profileVersion: 3, discovery: 'unresolved', questions: ['Where does capture occur?'] },
+      { profileVersion: 4, discovery: 'unresolved', questions: ['Where does capture occur?'] },
       'unresolved',
     ],
   ] as const) {
@@ -311,4 +311,40 @@ it('rejects a device attachment from a different Sandbox order', async () => {
   }
   const report = await run(() => new WrongDeviceOrder(), referenceProfile);
   expect(report.results.find((r) => r.id === 'ddc-success')?.status).toBe('failed');
+});
+
+it('runs each path sharing payment timing, rejects duplicate IDs and fails an unscreened payable release', async () => {
+  if (referenceProfile.discovery !== 'confirmed') throw new Error();
+  const pre = referenceProfile.workflows[0]!;
+  const second = { ...pre, pathId: 'portal', approvalCapture: 'automatic' };
+  const profile = { ...referenceProfile, workflows: [pre, second] };
+  const selected = new Set<string>();
+  class Merchant extends ReferenceMerchant {
+    override async selectPath(pathId: string) {
+      selected.add(pathId);
+      return super.selectPath(pathId);
+    }
+    override async observe() {
+      const s = await super.observe();
+      if (this.invalid) s.fulfillmentAllowed = true;
+      return s;
+    }
+    invalid = false;
+    override async setup(input: Parameters<ReferenceMerchant['setup']>[0]) {
+      this.invalid = !!input.invalidAmount;
+      await super.setup(input);
+    }
+  }
+  const result = await run(() => new Merchant(), profile, 'reference');
+  expect(
+    result.results.filter((r) => r.id === 'approve' && r.status === 'passed').map((r) => r.pathId),
+  ).toEqual([pre.pathId, 'portal']);
+  expect(selected.has('portal')).toBe(true);
+  expect(result.results.find((r) => r.id === 'amount-mismatch')?.status).toBe('failed');
+  for (const invalid of [
+    { ...profile, workflows: [pre, pre] },
+    { ...profile, profileVersion: 3 },
+    { ...profile, workflows: [{ ...pre, exemptions: [{ reason: 'free_order' }] }] },
+  ])
+    expect((await run(() => new Merchant(), invalid)).discovery).toBe('invalid');
 });

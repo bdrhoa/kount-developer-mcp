@@ -1,3 +1,4 @@
+import { paymentSequencing } from './lifecycle.js';
 import { implementationSecurity } from './implementation-security.js';
 import { evaluationSafety, reviewerConflict } from './decision-safety.js';
 import { authorizationDiscovery, deviceCollectionGate } from './implementation-gates.js';
@@ -11,6 +12,18 @@ export const integrationPolicy = {
   scope: 'General Kount merchant integrations; implemented by the consuming application.',
   implementationSecurity,
   authorizationDiscovery,
+  paymentSequencing,
+  buyerMapping: {
+    account_creation:
+      'Use the actual registered buyer account creation timestamp for account.creationDateTime, never the order date. Omit account for guests. Preserve the published timestamp conflict.',
+    billing_phone: 'Map transactions[].billedPerson.phoneNumber only from a valid billing contact.',
+    recipient_phone:
+      'Map recipientPerson.phoneNumber independently. The recipient may be a different person.',
+    validation:
+      'Validate in the storefront. Use E.123 international notation for valid phone numbers. Only use a parent contact when the direct number is absent and it represents the same person. Omit invalid input without inventing digits. Report only sources and omission reasons to readiness.',
+  },
+  transactionUpdates:
+    'Persist the merchant attempt ID and matching Kount order and transaction IDs. A usable decision can lack the transaction ID needed for reporting. Resolve it by a correlated read or escalate. Never select the first transaction by position. Confirm the exact PATCH target, attempt, transaction and outcome independently of payment success. A stale or unrelated acknowledgment cannot complete reporting.',
   deviceCollection: deviceCollectionGate,
   payment: paymentPolicy,
   evaluationSafety,
@@ -21,7 +34,7 @@ export const integrationPolicy = {
     approval:
       'A verified Kount reviewer approval releases fulfillment only after confirmed capture. Do not capture a second time.',
     decline:
-      'A verified Kount reviewer decline issues an idempotent refund through the payment provider. Keep fulfillment blocked; pending/failed refunds remain unresolved until provider confirmation. Report refund outcomes to Kount separately.',
+      'After verified reviewer decline, refund captured funds idempotently through the payment provider. Never refund a refused card authorization. Keep fulfillment blocked; pending/failed refunds remain unresolved until provider confirmation. Report refund outcomes to Kount separately.',
     failures:
       'Capture failure is unresolved REVIEW, never successful payment or fulfillment permission. A webhook 200 or refund request is not proof of a completed refund.',
   },
@@ -76,6 +89,10 @@ export const integrationPolicy = {
     environment:
       'Both policy settings must be configurable through ENV variables. Validate values centrally; reject invalid configuration with a clear error rather than silently changing policy.',
     ui: 'Use ENV variables normally. Creating a configuration UI is not required. Only when the consuming application already has a configuration UI, update it to include every environment setting needed for its enabled integration features. Use the same setting definitions, defaults, validation and precedence as ENV configuration. Mask secrets, restrict server-side access, show effective non-secret values, and surface save failures. Test that UI and ENV changes affect the next operation or document required restarts.',
+    stores:
+      'Discover shared and per-store configuration, account and environment. Derive channel from a stable merchant mapping. Resolve credentials, effective overrides and DDC from the order context. Scope sessions, token caches, event deduplication and workers to the correct account and environment. Persist the originating scope for delayed events, PATCH and recovery. Test two stores with colliding IDs, cross-store events, changed settings, ambiguous endpoints and global overrides.',
+    secrets:
+      'In existing settings screens show stored, overridden or missing without revealing the API key. Blank retains the stored value. Clearing must be explicit. Name invalid fields and explain re-entry after a failed save. Test save, clear, override and the next effective operation.',
     environmentMapping: clientEnvironmentConfiguration,
     environmentSelection: [
       'Use one validated client environment selector KOUNT_ENVIRONMENT=SANDBOX or PRODUCTION, default SANDBOX, to derive token URL, API base and browser DDC mode together. Reject unknown values and conflicting legacy overrides; migrate existing settings explicitly.',

@@ -19,6 +19,7 @@ export const integrationEvidence = z.strictObject({
   paymentId: id.optional(),
   provider: id.optional(),
   authorizationFlow: z.enum(['pre', 'post']),
+  authorizationHold: z.boolean().optional(),
   evidenceOrigin: z.enum(['source_reviewed', 'mock_tested', 'sandbox_observed']).optional(),
   lifecycleEvent: z.enum(lifecycleEvents).optional(),
   evaluationBeforeAuthorization: z.boolean().optional(),
@@ -33,10 +34,22 @@ export const integrationEvidence = z.strictObject({
       httpStatus: z.number().int().min(100).max(599).optional(),
     })
     .optional(),
+  refusalPatch: z
+    .strictObject({
+      attemptId: id,
+      orderId: id,
+      transactionId: id,
+      decision: z.enum(['DECLINE', 'REVIEW', 'APPROVE']),
+      transactionStatus: z.enum(['REFUSED', 'ERROR', 'OTHER']),
+      authResult: z.enum(['DECLINED', 'ERROR', 'UNKNOWN', 'APPROVED']),
+      acknowledged: z.boolean(),
+    })
+    .optional(),
   evaluation: z
     .strictObject({
       attemptId: id,
       orderId: id,
+      transactionId: id.optional(),
       eventId: id.optional(),
       paymentId: id.optional(),
       decision: z.enum(['APPROVE', 'DECLINE', 'REVIEW']),
@@ -47,6 +60,7 @@ export const integrationEvidence = z.strictObject({
       id,
       attemptId: id,
       state: z.enum(paymentStates),
+      issuerDeclined: z.boolean().optional(),
       fulfillmentAllowed: z.boolean().optional(),
       reviewCaptureConfirmed: z.boolean().optional(),
       reviewerDecision: z.enum(['APPROVE', 'DECLINE']).optional(),
@@ -133,6 +147,32 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
           payment?.evaluationFailure === 'definitive'
         ? payment?.fallbackDecision
         : undefined;
+  const issuerRefusal =
+    evaluation?.decision === 'REVIEW' &&
+    payment?.issuerDeclined === true &&
+    payment.state === 'refused';
+  const patch = input.refusalPatch;
+  const issuerDeclinePatch =
+    evaluation?.decision === 'REVIEW' &&
+    payment?.state === 'refused' &&
+    payment.issuerDeclined === undefined &&
+    !patch
+      ? 'unverified'
+      : !issuerRefusal && !patch
+        ? 'not_applicable'
+        : !issuerRefusal || paymentMatch === false || evaluationCorrelated === false
+          ? 'failed'
+          : !patch || !evaluation.transactionId || evaluationCorrelated !== true
+            ? 'unverified'
+            : observed(
+                patch.attemptId === input.attemptId &&
+                  patch.orderId === evaluation.orderId &&
+                  patch.transactionId === evaluation.transactionId &&
+                  patch.acknowledged &&
+                  patch.transactionStatus === 'REFUSED' &&
+                  patch.authResult === 'DECLINED' &&
+                  patch.decision === 'DECLINE',
+              );
   const awaitingManualCapture =
     paymentMatch === true &&
     payment?.approvalCapture === 'manual' &&
@@ -143,7 +183,8 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
   let paymentOutcome: boolean | undefined;
   if (paymentMatch === false) paymentOutcome = false;
   else if (payment && paymentMatch === true) {
-    if (
+    if (issuerRefusal) paymentOutcome = evaluationCorrelated;
+    else if (
       input.lifecycleEvent &&
       input.lifecycleEvent !== 'authorized_checkout' &&
       processed === true
@@ -157,10 +198,16 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
           ? undefined
           : evaluation?.decision === 'REVIEW'
             ? payment.state === 'refunded'
-            : ['canceled', 'refunded'].includes(payment.state);
+            : input.authorizationFlow === 'pre'
+              ? payment.state === 'not_authorized'
+              : input.authorizationHold === undefined
+                ? undefined
+                : payment.state === (input.authorizationHold ? 'canceled' : 'refunded');
     else if (decision === 'REVIEW') paymentOutcome = payment.state === 'captured';
   }
   const holdRequired =
+    decision === 'DECLINE' ||
+    payment?.state === 'refused' ||
     awaitingManualCapture ||
     payment?.evaluationFailure === 'unknown' ||
     payment?.reviewerConflict === true;
@@ -182,8 +229,9 @@ export function assessIntegrationEvidence(input: IntegrationEvidence) {
     awaitingManualCapture,
     checks: {
       reviewerDelivery: reviewer.checks,
+      issuerDeclinePatch,
       reviewCapture:
-        evaluation?.decision !== 'REVIEW'
+        issuerRefusal || evaluation?.decision !== 'REVIEW'
           ? 'not_applicable'
           : observed(
               paymentMatch !== true

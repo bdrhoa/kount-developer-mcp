@@ -19,11 +19,18 @@ export const hostedCheckoutLifecycle = {
       kountFeedback: 'Report CAPTURED after processor confirmation.',
     },
     {
-      event: 'Initial DECLINE',
+      event: 'Initial DECLINE before capture',
       buyerStatus: 'declined',
       payment: 'canceled',
       fulfillmentAllowed: false,
       kountFeedback: 'Report CANCELED after authorization release.',
+    },
+    {
+      event: 'Initial DECLINE after immediate capture',
+      buyerStatus: 'declined',
+      payment: 'refunded',
+      fulfillmentAllowed: false,
+      kountFeedback: 'Request a refund once and report REFUNDED only after processor confirmation.',
     },
     {
       event: 'REVIEW',

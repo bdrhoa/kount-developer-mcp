@@ -8,12 +8,13 @@ export function diagnoseOrderResponse(
   const raw = order.riskInquiry;
   const array = Array.isArray(raw);
   const inquiry = object(array ? raw[0] : raw);
+  const transactions = Array.isArray(order.transactions) ? order.transactions : [];
   const identifiers = {
     orderIdPresent: typeof order.orderId === 'string' && order.orderId.trim().length > 0,
-    transactionIdPresent:
-      Array.isArray(order.transactions) &&
-      typeof object(order.transactions[0]).transactionId === 'string' &&
-      Boolean(object(order.transactions[0]).transactionId),
+    transactionIdPresent: transactions.some((entry) => {
+      const id = object(entry).transactionId;
+      return typeof id === 'string' && id.trim().length > 0;
+    }),
     deviceIdPresent:
       typeof object(inquiry.device).id === 'string' && Boolean(object(inquiry.device).id),
   };
@@ -41,6 +42,16 @@ export function diagnoseOrderResponse(
     reason,
     decision: mode === 'evaluation' && reason.startsWith('usable_decision') ? decision : null,
     identifiers,
+    transactionUpdate:
+      (mode !== 'evaluation' && mode !== 'data_only') || !jsonParsed
+        ? 'unverified'
+        : !identifiers.orderIdPresent
+          ? 'missing_order_id'
+          : !identifiers.transactionIdPresent
+            ? 'missing_transaction_id'
+            : transactions.length > 1
+              ? 'match_attempt_required'
+              : 'identifiers_present',
     inquiryShape: array
       ? 'array_reference_example'
       : isObject(raw)

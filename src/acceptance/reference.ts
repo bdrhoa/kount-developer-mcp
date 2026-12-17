@@ -6,6 +6,7 @@ import type {
   MerchantAdapter,
   Observation,
   RecoveryEvidence,
+  ReportEvidence,
   Setup,
 } from './contract.js';
 import { workflows } from './profile.js';
@@ -16,12 +17,16 @@ const source = (locator: string, finding: string) => ({
   finding,
 });
 export const referenceProfile: AcceptanceProfile = {
-  profileVersion: 3,
+  profileVersion: 4,
   discovery: 'confirmed',
   workflows: workflows.map((workflow) => ({
     workflow,
+    pathId: workflow,
+    exemptions: [],
     approvalCapture: workflow === 'pre' ? 'manual' : 'automatic',
     evidence: {
+      amount: source('checkout', 'Rejects a zero transaction on a payable order.'),
+      configurationScope: source('setup', 'Single synthetic account.'),
       checkout: source('checkout', 'Runs one synthetic attempt and records requests.'),
       authorization: source('setup and apply', 'Models authorization relative to evaluation.'),
       capture: source('setup and apply', 'Models capture according to the selected workflow.'),
@@ -40,6 +45,21 @@ export const referenceProfile: AcceptanceProfile = {
 };
 /** Synthetic executable model for harness tests ONLY; never evidence of merchant correctness. */
 export class ReferenceMerchant implements MerchantAdapter {
+  async verifyEnvironment() {
+    return {
+      disposableStorage: true,
+      httpTargetPinned: true,
+      syntheticCredentials: true,
+      browserContained: true,
+      serverContained: true,
+      operatorSettingsUntouched: true,
+      clientTrustVerified: true,
+      independentControlsPassed: true,
+    };
+  }
+  async selectPath(pathId: string) {
+    return pathId;
+  }
   private config!: Setup;
   private attempts = new Set<string>();
   private events = new Set<string>();
@@ -48,12 +68,13 @@ export class ReferenceMerchant implements MerchantAdapter {
     this.config = input;
     this.attempts.clear();
     this.events.clear();
-    const preauthorized = input.flow === 'post' && !input.operation;
+    const preauthorized = input.flow === 'post' && !input.operation && !input.invalidAmount;
     const captured = preauthorized && input.workflow === 'post_immediate_capture';
     this.state = {
       payment: captured ? 'captured' : preauthorized ? 'authorized' : 'none',
       fulfillmentAllowed: false,
       review: 'none',
+      captureRequested: captured,
       captures: Number(captured),
       refunds: 0,
       decisionSource: 'unknown',
@@ -75,6 +96,10 @@ export class ReferenceMerchant implements MerchantAdapter {
     };
   }
   async checkout(attemptId: string): Promise<void> {
+    if (this.config.invalidAmount) {
+      this.state.amountCheck = 'rejected';
+      return;
+    }
     if (this.attempts.has(attemptId)) return;
     this.attempts.add(attemptId);
     this.state.deviceSessionId = this.config.deviceSessionId ?? null;
@@ -145,13 +170,19 @@ export class ReferenceMerchant implements MerchantAdapter {
     this.state.review = decision === 'REVIEW' ? 'open' : 'none';
     if (this.state.payment === 'none') {
       this.state.authorizationAttempts++;
+      if (this.config.issuerDeclines) {
+        this.state.paymentEvents.push('authorization_failed');
+        this.state.review = 'issuer_declined';
+        return;
+      }
       this.state.paymentEvents.push('authorized');
       this.state.payment = 'authorized';
     }
+    this.state.captureRequested = true;
     if (decision === 'APPROVE' && this.config.approvalCapture === 'manual') return;
     this.finishCapture();
   }
-  async capture(attemptId: string): Promise<void> {
+  async settleCapture(attemptId: string): Promise<void> {
     if (!this.attempts.has(attemptId) || this.state.payment !== 'authorized')
       throw new Error('Unexpected capture');
     this.finishCapture();
@@ -198,14 +229,48 @@ export class ReferenceMerchant implements MerchantAdapter {
       if ((this.config.refund ?? 'confirmed') === 'confirmed') this.state.payment = 'refunded';
     }
   }
-  async observe(): Promise<Observation & { recoveryEvidence?: RecoveryEvidence }> {
+  async observe(): Promise<
+    Observation & { recoveryEvidence?: RecoveryEvidence; reportEvidence?: ReportEvidence }
+  > {
     const state = structuredClone(this.state);
+    if (state.reporting === 'confirmed' || state.reporting === 'pending') {
+      const identity = {
+        attemptId: 'reference-attempt',
+        orderId: 'reference-order',
+        transactionId: 'reference-transaction',
+      };
+      const status =
+        state.payment === 'refunded'
+          ? 'REFUNDED'
+          : state.payment === 'canceled'
+            ? 'CANCELED'
+            : state.payment === 'authorized'
+              ? 'AUTHORIZED'
+              : 'CAPTURED';
+      return {
+        ...state,
+        reportEvidence: {
+          ...identity,
+          update:
+            state.reporting === 'pending'
+              ? null
+              : {
+                  ...identity,
+                  acknowledged: true,
+                  ...(state.review === 'issuer_declined'
+                    ? { transactionStatus: 'REFUSED', authResult: 'DECLINED', decision: 'DECLINE' }
+                    : { transactionStatus: status }),
+                },
+        },
+      };
+    }
     if (state.evaluationRecovery === 'none') return state;
     const merchantOrderId = 'reference-intent';
     const kountId = 'reference-order';
     return {
       ...state,
       recoveryEvidence: {
+        attemptId: 'reference-attempt',
         merchantOrderId,
         persistedKountId: state.evaluationRecovery === 'unknown_escalated' ? null : kountId,
         lookup:
@@ -213,6 +278,7 @@ export class ReferenceMerchant implements MerchantAdapter {
             ? {
                 requestedKountId: kountId,
                 returnedKountId: kountId,
+                returnedAttemptId: 'reference-attempt',
                 returnedMerchantOrderId: merchantOrderId,
                 decision: this.config.decision,
               }
@@ -235,6 +301,10 @@ export class ReferenceMerchant implements MerchantAdapter {
     return {
       status: 'observed',
       origin: 'reference',
+      cleanBuild: true,
+      sdkLoaded: true,
+      sdkInitialized: true,
+      handoff: 'server_session',
       sessions:
         scenario === 'success'
           ? ['reference-session-a', 'reference-session-b'].map((sessionId, index) => ({

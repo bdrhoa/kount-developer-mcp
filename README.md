@@ -239,7 +239,11 @@ customer data. Adapt identifiers and payment data for your integration.
 Example modes are `evaluation` (default POST with `riskInquiry=true`),
 `data_only` (POST with `riskInquiry=false`), and `status_update` (PATCH using a
 Kount order ID). Data-only examples can specify `failedAttempt: "issuer_decline"`
-or `"radar_block"`. Pass `request: { mode, method, query?, orderId? }` when
+or `"radar_block"` for attempts without an existing Kount order. For a confirmed
+**issuer decline during REVIEW**, use `mode: "status_update"` with
+`failedAttempt: "review_issuer_decline"`. The generated PATCH reports REFUSED,
+authResult DECLINED and top-level riskInquiry.decision DECLINE on the original
+order. It does not start another evaluation. Pass `request: { mode, method, query?, orderId? }` when
 validating a request. Copy those fields from the generated request descriptor.
 Body-only validation still uses the original POST schema.
 A schema pass leaves provider behavior unverified.
@@ -297,8 +301,9 @@ pre-authorization, post-authorization before capture or post-authorization after
 immediate capture. Resolve ambiguous timing before starting implementation or
 acceptance. Implement DDC on eligible customer entry paths and verify SDK
 collection, fresh session IDs, end-to-end correlation, Sandbox device attachment
-and missing or failed collection handling. The v3 acceptance runner requires
-the profile (including automatic or manual approval capture) and DDC evidence
+and missing or failed collection handling. The v4 acceptance runner requires
+a v4 profile with a unique pathId per entry, isolated controls, correlated
+reporting and DDC evidence
 for a merchant pass. See the
 [acceptance adapter and profile documentation](docs/ACCEPTANCE_TESTS.md).
 
@@ -315,7 +320,13 @@ the checkout flow. The webhook guide includes a Stripe Checkout example.
 Kount portal registration and public key configuration, and reporting triggers
 when deployment evidence is supplied. See the [client policy](docs/CLIENT_INTEGRATION_POLICY.md#payment-provider-webhook-provisioning).
 
-Always capture payment for `REVIEW`, confirm capture and block fulfillment. A verified
+Prefer pre-authorization evaluation. Only APPROVE or REVIEW initiates payment.
+When post-authorization is necessary, prefer holding authorization until the
+decision. Void an initial DECLINE or refund if capture was immediate. Have the
+integration request capture automatically on APPROVE and REVIEW, including when
+the provider calls the setting manual capture. Block release until confirmation.
+
+On a successful authorization for `REVIEW`, capture payment, confirm capture and block fulfillment. A verified
 reviewer decline must issue an idempotent refund. Pending or failed refunds remain
 unresolved until provider confirmation. Reviewer approval releases fulfillment after
 capture without capturing again. This maintainer policy supersedes optional capture
@@ -354,6 +365,11 @@ configuration UI already exists, update it to include all ENV settings needed by
 matching validation, defaults, secret protection and documented precedence.
 These variables are instructions for client implementations; they do not
 configure this MCP process, which implements token acquisition and read-only Sandbox order retrieval.
+
+Readiness accepts optional redacted `operationalEvidence` for multi-store scope,
+settings behavior, key formats, clean SDK deployment, isolation and optional tunnels.
+See [the client checklist](docs/CLIENT_INTEGRATION_POLICY.md#operational-evidence).
+Caller claims cannot satisfy independent merchant acceptance.
 
 Readiness adds the `retry_policy` capability; UI coverage is an optional check. Optional
 `configuration` accepts `maxRetries`, `fallbackDecision`, and
@@ -513,7 +529,8 @@ npm run lint
 npm run format:check
 ```
 
-The external merchant acceptance runner is separate from MCP unit/contract tests:
+Vitest discovers MCP unit and contract tests under `tests/`. Separate experiments
+use their own test commands. The external merchant acceptance runner is separate from MCP unit/contract tests:
 
 ```sh
 npm run test:acceptance -- --reference

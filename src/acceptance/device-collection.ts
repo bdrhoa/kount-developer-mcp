@@ -12,6 +12,10 @@ const deviceEvidence = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('observed'),
     origin: z.enum(['browser_sandbox', 'reference']),
+    cleanBuild: z.boolean(),
+    sdkLoaded: z.boolean(),
+    sdkInitialized: z.boolean(),
+    handoff: z.enum(['request', 'server_session']),
     sessions: z
       .array(
         z.object({
@@ -52,7 +56,10 @@ export function assessDeviceCollection(
   const { sessions } = observed;
   const passed =
     scenario === 'success'
-      ? sessions.length === 2 &&
+      ? observed.cleanBuild &&
+        observed.sdkLoaded &&
+        observed.sdkInitialized &&
+        sessions.length === 2 &&
         sessions[0]?.browserId !== sessions[1]?.browserId &&
         sessions[0]?.evaluationOrderId !== sessions[1]?.evaluationOrderId &&
         sessions.every(

@@ -2,6 +2,14 @@ import { recoveryDeployment, assessRecoveryDeployment } from './recovery-deploym
 import { z } from 'zod';
 export const reportingEvidence = z.strictObject({
   deployment: recoveryDeployment.optional(),
+  updateCorrelation: z
+    .strictObject({
+      sameOrder: z.boolean(),
+      sameAttempt: z.boolean(),
+      sameTransaction: z.boolean(),
+      expectedOutcome: z.boolean(),
+    })
+    .optional(),
   operation: z.enum(['data_only_order', 'update_order', 'batch_update_reversals']),
   state: z.enum(['pending', 'confirmed', 'rejected', 'unknown']),
   lastOutcome: z
@@ -20,6 +28,10 @@ const check = (value: boolean | undefined) =>
 export function assessReporting(input: z.infer<typeof reportingEvidence>) {
   const deployment = assessRecoveryDeployment(input.deployment);
   const confirmed = input.state === 'confirmed';
+  const correlated =
+    input.operation !== 'update_order'
+      ? true
+      : input.updateCorrelation && Object.values(input.updateCorrelation).every(Boolean);
   const consistent =
     input.lastOutcome === undefined
       ? undefined
@@ -35,10 +47,13 @@ export function assessReporting(input: z.infer<typeof reportingEvidence>) {
   return {
     evidence: 'caller_reported_only',
     deployment,
-    reportingConfirmed: check(confirmed ? consistent : false),
+    reportingConfirmed: check(
+      !confirmed || consistent === false || correlated === false ? false : consistent && correlated,
+    ),
     eventAcknowledged: input.eventAcknowledged ?? null,
     checks: {
       outcomeConsistency: check(consistent),
+      updateCorrelation: input.operation === 'update_order' ? check(correlated) : 'not_applicable',
       durableIntent: check(input.durableIntent),
       recoveryOwner: confirmed ? 'not_applicable' : check(input.recoveryOwnerAssigned),
       recoveryDisposition: confirmed
@@ -67,7 +82,9 @@ export function assessReporting(input: z.infer<typeof reportingEvidence>) {
       consistent === false
         ? 'repair_inconsistent_reporting_record'
         : confirmed
-          ? 'preserve_confirmation'
+          ? correlated === true && consistent === true
+            ? 'preserve_confirmation'
+            : 'reconcile_or_escalate'
           : input.state === 'unknown'
             ? 'reconcile_or_escalate'
             : input.state === 'rejected'

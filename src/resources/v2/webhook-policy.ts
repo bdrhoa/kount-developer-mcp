@@ -77,7 +77,13 @@ export const webhookPolicy = {
   },
   verification:
     'Use the exact configured webhook public key. Verify RSA-PSS/SHA-256, salt 32, over timestamp text plus original body bytes; never use alternate algorithms as acceptance fallback.',
+  localTesting:
+    'Test ordering, signatures and duplicates locally with synthetic events. A tunnel is optional for a real public HTTPS delivery. Require explicit operator approval before exposure. Forward only POST on the webhook path, verify connectivity and shut down afterward. A ping is not proof of signed delivery.',
+  routing:
+    'Resolve exactly one trusted store endpoint before choosing the key. Reject unknown or ambiguous routes and mismatched signed events. Match the stored order scope after verification. Test duplicate event IDs across stores.',
   keyFormats: {
+    fixture:
+      'Use a synthetic 4096-bit RSA public key as single-line bare base64 SPKI and equivalent PEM. Compare canonical fingerprints. Show the bare format in help and test malformed input. The observed portal key size is an example only.',
     provenance:
       'The November 20–23 OpenShop Sandbox transcript reports bare base64 DER SubjectPublicKeyInfo from the portal; this is scoped POC evidence, not a universal portal guarantee.',
     instructions:

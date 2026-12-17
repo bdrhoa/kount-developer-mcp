@@ -7,6 +7,9 @@ const fields = [
   'cvv',
   'shipping_method',
   'buyer',
+  'account_creation',
+  'billing_phone',
+  'recipient_phone',
   'billing_address',
   'shipping_address',
   'line_items',
@@ -20,6 +23,10 @@ export const mappingCoverage = z.strictObject({
         field: z.enum(fields),
         availability: z.enum(['available', 'unavailable', 'not_applicable', 'unknown']),
         mapped: z.boolean().optional(),
+        source: z
+          .enum(['account', 'order', 'guest', 'direct', 'parent', 'invalid', 'missing'])
+          .optional(),
+        samePerson: z.boolean().optional(),
         semanticsVerified: z.boolean().optional(),
       }),
     )
@@ -99,6 +106,30 @@ export function assessMappingCoverage(input: z.infer<typeof mappingCoverage>) {
     },
     fields: fields.map((field) => {
       const e = input.fields?.find((entry) => entry.field === field);
+      if (field === 'account_creation' && e?.source === 'guest')
+        return {
+          field,
+          status:
+            e.mapped === true
+              ? 'unexpected_mapping'
+              : e.mapped === false
+                ? 'not_applicable'
+                : 'unverified',
+        };
+      if (
+        e?.mapped &&
+        (field === 'account_creation' || field === 'billing_phone' || field === 'recipient_phone')
+      ) {
+        if (!e.source) return { field, status: 'unverified' };
+        if (
+          field === 'account_creation'
+            ? e.source !== 'account'
+            : e.source !== 'direct' && e.source !== 'parent'
+        )
+          return { field, status: 'unsupported_mapping' };
+        if (e.source === 'parent' && e.samePerson !== true)
+          return { field, status: e.samePerson === false ? 'unsupported_mapping' : 'unverified' };
+      }
       const status =
         !e || e.availability === 'unknown'
           ? 'unverified'
@@ -115,7 +146,7 @@ export function assessMappingCoverage(input: z.infer<typeof mappingCoverage>) {
                 : e.mapped !== true || e.semanticsVerified !== true
                   ? 'unverified'
                   : 'mapped';
-      return { field, status };
+      return { field, status, ...(e?.source ? { source: e.source } : {}) };
     }),
     limitation:
       'Availability and mapping declarations do not verify KHASH, token stability or live acceptance. Supply booleans/enums only, never PAN, BIN, last4 or token values. Optional-data gaps are advisory and do not change vendor schema validity.',

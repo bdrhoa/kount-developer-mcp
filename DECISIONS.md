@@ -331,3 +331,25 @@ with a link to their replacement.
 - **Limits** The coding host controls edits and execution. MCP readiness
   cannot certify implementation changes. The elicitation and acceptance CLI
   details are implementation choices.
+
+## D024 — Payment sequencing and card declines during REVIEW
+
+- **Date** 2026-12-17
+- **Status** Accepted client policy. Clarifies D006, D012 and D021.
+- **Authority** Brad's clarification during the Odoo 121201 review.
+- **Pre-authorization** Prefer this workflow wherever supported. Evaluate
+  first. On APPROVE or REVIEW, authorize and capture. On an initial Kount
+  DECLINE, skip payment processing entirely.
+- **Post-authorization** Prefer authorization only until Kount responds.
+  Capture on APPROVE or REVIEW and void the authorization on DECLINE.
+  If the provider requires immediate capture, refund on DECLINE.
+- **Fulfillment** Require confirmed capture before release. REVIEW also
+  requires verified reviewer approval. A later verified reviewer DECLINE
+  requires refund of a captured payment with provider confirmation.
+- **Card decline during REVIEW** When the card issuer declines the payment
+  for an existing REVIEW, PATCH the same Kount order with the payment
+  outcome and top-level `"riskInquiry": { "decision": "DECLINE" }`. Preserve
+  the original REVIEW and issuer refusal as distinct events. A refused
+  authorization has no captured funds to refund. Keep fulfillment blocked.
+- **Scope** Merchant implementation guidance. Existing rules for definitive
+  fallback and unresolved outcomes remain in effect. MCP network scope is unchanged.

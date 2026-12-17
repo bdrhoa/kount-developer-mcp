@@ -52,3 +52,27 @@ it('keeps parsing failures and ambiguous responses distinct from missing decisio
     ).responseDiagnostics?.reason,
   ).toBe('malformed_response');
 });
+
+it('separates a usable decision from missing or ambiguous PATCH identifiers', () => {
+  for (const [transactions, status] of [
+    [[], 'missing_transaction_id'],
+    [[{ transactionId: 't' }], 'identifiers_present'],
+    [[{ transactionId: 'a' }, { transactionId: 'b' }], 'match_attempt_required'],
+  ] as const) {
+    const result = explainApiError(
+      {
+        httpStatus: 200,
+        responseContext: { mode: 'evaluation' },
+        responseBody: {
+          order: {
+            orderId: 'o',
+            riskInquiry: { decision: 'APPROVE' },
+            transactions: [...transactions],
+          },
+        },
+      },
+      validation,
+    ).responseDiagnostics;
+    expect(result).toMatchObject({ reason: 'usable_decision', transactionUpdate: status });
+  }
+});

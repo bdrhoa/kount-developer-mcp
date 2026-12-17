@@ -114,3 +114,23 @@ describe('verified Commerce v2 contract', () => {
     });
   });
 });
+
+it('PATCHes an existing REVIEW on a confirmed issuer decline without a second inquiry', () => {
+  const input = { scenario: 'basic_purchase', failedAttempt: 'review_issuer_decline' } as const;
+  expect(generateOrderExample({ ...input, mode: 'status_update' }, validation)).toMatchObject({
+    status: 'generated',
+    request: { method: 'PATCH', orderId: 'synthetic-kount-order-id' },
+    payload: {
+      riskInquiry: { decision: 'DECLINE' },
+      transactions: [
+        {
+          transactionId: 'synthetic-kount-transaction-id',
+          transactionStatus: 'REFUSED',
+          authorizationStatus: { authResult: 'DECLINED' },
+        },
+      ],
+    },
+  });
+  for (const mode of ['data_only', 'evaluation'] as const)
+    expect(generateOrderExample({ ...input, mode }, validation).status).toBe('blocked');
+});

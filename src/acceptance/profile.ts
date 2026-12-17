@@ -10,6 +10,8 @@ const sourceReference = z.strictObject({
 });
 const workflowEvidence = z.strictObject({
   checkout: sourceReference,
+  amount: sourceReference,
+  configurationScope: sourceReference,
   authorization: sourceReference,
   capture: sourceReference,
   orderState: sourceReference,
@@ -20,12 +22,21 @@ const workflowEvidence = z.strictObject({
 
 export const acceptanceProfile = z.discriminatedUnion('discovery', [
   z.strictObject({
-    profileVersion: z.literal(3),
+    profileVersion: z.literal(4),
     discovery: z.literal('confirmed'),
     workflows: z
       .array(
         z
           .strictObject({
+            pathId: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/),
+            exemptions: z
+              .array(
+                z.strictObject({
+                  reason: z.enum(['free_order', 'validation_only', 'out_of_scope']),
+                  evidence: sourceReference,
+                }),
+              )
+              .max(20),
             workflow: z.enum(workflows),
             approvalCapture: z.enum(['automatic', 'manual']),
             evidence: workflowEvidence,
@@ -36,11 +47,11 @@ export const acceptanceProfile = z.discriminatedUnion('discovery', [
           ),
       )
       .min(1)
-      .max(workflows.length)
-      .refine((entries) => new Set(entries.map((entry) => entry.workflow)).size === entries.length),
+      .max(64)
+      .refine((entries) => new Set(entries.map((entry) => entry.pathId)).size === entries.length),
   }),
   z.strictObject({
-    profileVersion: z.literal(3),
+    profileVersion: z.literal(4),
     discovery: z.literal('unresolved'),
     questions: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
   }),

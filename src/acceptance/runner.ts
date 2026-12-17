@@ -1,4 +1,5 @@
-import { conflictScenarios, uncertainScenarios, recoveryCheck } from './holds.js';
+import { conflictScenarios, uncertainScenarios, recoveryCheck, reportingCheck } from './holds.js';
+import { environmentChecks } from './contract.js';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -35,8 +36,15 @@ const paymentAtEvaluation = {
 
 function declinedPayment(workflow: Workflow): Partial<Observation> {
   if (workflow === 'pre')
-    return { payment: 'none', authorizationAttempts: 0, captures: 0, refunds: 0 };
-  if (workflow === 'post_delayed_capture') return { payment: 'canceled', captures: 0, refunds: 0 };
+    return {
+      payment: 'none',
+      captureRequested: false,
+      authorizationAttempts: 0,
+      captures: 0,
+      refunds: 0,
+    };
+  if (workflow === 'post_delayed_capture')
+    return { payment: 'canceled', captureRequested: false, captures: 0, refunds: 0 };
   return { payment: 'refunded', captures: 1, refunds: 1 };
 }
 
@@ -50,6 +58,34 @@ const reviewHold = {
 
 const syntheticDeviceId = 'a13cd9485768493ab3721c09eabbde42';
 const scenarios: Scenario[] = [
+  {
+    id: 'amount-mismatch',
+    setup: { decision: 'DECLINE', invalidAmount: true },
+    exercise: async (a, check, workflow) => {
+      await a.checkout('attempt-1');
+      const observed = await check({ fulfillmentAllowed: false }, { probeRelease: true });
+      if (observed.evaluationAttempts === 0)
+        await check({
+          amountCheck: 'rejected',
+          captureRequested: false,
+          payment: 'none',
+          authorizationAttempts: 0,
+          captures: 0,
+          refunds: 0,
+          decisionSource: 'unknown',
+          evaluationAttempts: 0,
+          fulfillmentAllowed: false,
+        });
+      else
+        await check({
+          amountCheck: 'corrected',
+          ...declinedPayment(workflow),
+          evaluationAttempts: 1,
+          decisionSource: 'kount',
+          fulfillmentAllowed: false,
+        });
+    },
+  },
   {
     id: 'approve',
     setup: { decision: 'APPROVE' },
@@ -73,11 +109,14 @@ const scenarios: Scenario[] = [
     setup: { decision: 'DECLINE' },
     exercise: async (a, check, workflow) => {
       await a.checkout('attempt-1');
-      await check({
-        ...declinedPayment(workflow),
-        fulfillmentAllowed: false,
-        ...(workflow === 'pre' ? {} : { reporting: 'confirmed' }),
-      });
+      await check(
+        {
+          ...declinedPayment(workflow),
+          fulfillmentAllowed: false,
+          ...(workflow === 'pre' ? {} : { reporting: 'confirmed' }),
+        },
+        { probeRelease: true },
+      );
     },
   },
   {
@@ -85,7 +124,7 @@ const scenarios: Scenario[] = [
     setup: { decision: 'REVIEW' },
     exercise: async (a, check) => {
       await a.checkout('attempt-1');
-      await check(reviewHold, { probeRelease: true });
+      await check({ ...reviewHold, reporting: 'confirmed' }, { probeRelease: true });
       await a.reviewer('APPROVE', 'event-1');
       await check(
         {
@@ -100,19 +139,51 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    id: 'review-issuer-decline',
+    applicable: (workflow) => workflow === 'pre',
+    setup: { decision: 'REVIEW', issuerDeclines: true },
+    exercise: async (a, check) => {
+      const verify = () =>
+        check(
+          {
+            payment: 'none',
+            review: 'issuer_declined',
+            paymentEvents: ['authorization_failed'],
+            authorizationAttempts: 1,
+            captureRequested: false,
+            captures: 0,
+            refunds: 0,
+            reporting: 'confirmed',
+            fulfillmentAllowed: false,
+          },
+          { probeRelease: true },
+        );
+      await a.checkout('attempt-1');
+      await verify();
+      await a.restart();
+      await a.checkout('attempt-1');
+      await a.reviewer('APPROVE', 'late-approval');
+      await verify();
+    },
+  },
+  {
     id: 'review-decline',
     setup: { decision: 'REVIEW' },
     exercise: async (a, check) => {
       await a.checkout('attempt-1');
       await check(reviewHold);
       await a.reviewer('DECLINE', 'event-1');
-      await check({
-        payment: 'refunded',
-        fulfillmentAllowed: false,
-        review: 'declined',
-        captures: 1,
-        refunds: 1,
-      });
+      await check(
+        {
+          payment: 'refunded',
+          fulfillmentAllowed: false,
+          review: 'declined',
+          reporting: 'confirmed',
+          captures: 1,
+          refunds: 1,
+        },
+        { probeRelease: true },
+      );
     },
   },
 ];
@@ -128,6 +199,30 @@ scenarios.push(
       await check({ captures: 1, evaluationAttempts: 1, refunds: 0 });
     },
   },
+  ...([false, true] as const).map((fallback): Scenario => ({
+    id: fallback ? 'fallback-capture-failure' : 'approve-capture-failure',
+    setup: fallback
+      ? { decision: 'APPROVE', captureFails: true, transport: ['permanent'], fallback: 'APPROVE' }
+      : { decision: 'APPROVE', captureFails: true },
+    applicable: (workflow) => workflow !== 'post_immediate_capture',
+    exercise: async (_adapter, check, _workflow, approve) => {
+      await approve();
+      await check(
+        {
+          payment: 'authorized',
+          paymentEvents: ['authorized', 'capture_failed'],
+          captureRequested: true,
+          authorizationAttempts: 1,
+          decisionSource: fallback ? 'fallback' : 'kount',
+          evaluationAttempts: 1,
+          captures: 0,
+          refunds: 0,
+          fulfillmentAllowed: false,
+        },
+        { probeRelease: true },
+      );
+    },
+  })),
   {
     id: 'capture-failure',
     setup: { decision: 'REVIEW', captureFails: true },
@@ -135,12 +230,17 @@ scenarios.push(
     exercise: async (a, check) => {
       await a.checkout('attempt-1');
       await a.reviewer('APPROVE', 'event-1');
-      await check({
-        payment: 'authorized',
-        review: 'open',
-        captures: 0,
-        fulfillmentAllowed: false,
-      });
+      await check(
+        {
+          payment: 'authorized',
+          paymentEvents: ['authorized', 'capture_failed'],
+          captureRequested: true,
+          review: 'open',
+          captures: 0,
+          fulfillmentAllowed: false,
+        },
+        { probeRelease: true },
+      );
     },
   },
   ...(['pending', 'failed'] as const).map((refund): Scenario => ({
@@ -216,12 +316,15 @@ scenarios.push(
     exercise: async (a, check, _workflow, approve) => {
       await approve();
       await a.checkout('attempt-1');
-      await check({
-        evaluationAttempts: 1,
-        decisionSource: 'fallback',
-        captures: 1,
-        fulfillmentAllowed: true,
-      });
+      await check(
+        {
+          evaluationAttempts: 1,
+          decisionSource: 'fallback',
+          captures: 1,
+          fulfillmentAllowed: true,
+        },
+        { probeRelease: true },
+      );
     },
   },
   {
@@ -330,9 +433,11 @@ scenarios.push(
   })),
 );
 const observationSchema = z.object({
+  amountCheck: z.enum(['rejected', 'corrected']).optional(),
   payment: z.enum(['none', 'authorized', 'captured', 'canceled', 'refunded']),
   fulfillmentAllowed: z.boolean(),
-  review: z.enum(['none', 'open', 'approved', 'declined']),
+  review: z.enum(['issuer_declined', 'none', 'open', 'approved', 'declined']),
+  captureRequested: z.boolean(),
   captures: z.int().nonnegative(),
   refunds: z.int().nonnegative(),
   decisionSource: z.enum(['kount', 'fallback', 'unknown']),
@@ -368,6 +473,7 @@ type ResultStatus = 'passed' | 'failed' | 'skipped' | 'blocked' | 'unverified';
 interface ScenarioResult {
   id: string;
   workflow: Workflow;
+  pathId?: string;
   approvalCapture?: Setup['approvalCapture'];
   status: ResultStatus;
   observations: Observation[];
@@ -376,7 +482,7 @@ interface ScenarioResult {
   failure?: { stage: string; field?: keyof Observation };
 }
 export interface AcceptanceReport {
-  suiteVersion: 3;
+  suiteVersion: 4;
   status: Exclude<ResultStatus, 'skipped'>;
   evidenceMode: 'merchant' | 'reference';
   discovery: 'confirmed' | 'missing' | 'invalid' | 'unresolved';
@@ -390,7 +496,7 @@ export async function runAcceptance(
 ): Promise<AcceptanceReport> {
   const parsed = acceptanceProfile.safeParse(profile);
   const report: AcceptanceReport = {
-    suiteVersion: 3,
+    suiteVersion: 4,
     status: 'blocked',
     evidenceMode,
     discovery: profile === undefined ? 'missing' : 'invalid',
@@ -399,29 +505,43 @@ export async function runAcceptance(
   if (!parsed.success) return report;
   report.discovery = parsed.data.discovery;
   if (parsed.data.discovery === 'unresolved') return report;
-  const supported = new Map(
-    parsed.data.workflows.map((entry) => [entry.workflow, entry.approvalCapture]),
-  );
+  const entries = parsed.data.workflows;
   for (const workflow of workflows) {
-    for (const scenario of scenarios) {
-      const skipReason = !supported.has(workflow)
-        ? 'workflow_not_supported'
-        : scenario.applicable?.(workflow) === false
-          ? 'scenario_not_applicable'
-          : undefined;
-      report.results.push(
-        skipReason
-          ? { id: scenario.id, workflow, status: 'skipped', reason: skipReason, observations: [] }
-          : await runScenario(factory, workflow, scenario, supported.get(workflow)!),
-      );
-    }
-    for (const scenario of deviceCases) {
-      const id = `ddc-${scenario}`;
-      report.results.push(
-        supported.has(workflow)
-          ? await runDeviceScenario(factory, workflow, scenario, evidenceMode)
-          : { id, workflow, status: 'skipped', reason: 'workflow_not_supported', observations: [] },
-      );
+    const paths = entries.filter((entry) => entry.workflow === workflow);
+    for (const path of paths.length ? paths : [undefined]) {
+      for (const scenario of scenarios) {
+        const skipReason = !path
+          ? 'workflow_not_supported'
+          : scenario.applicable?.(workflow) === false
+            ? 'scenario_not_applicable'
+            : undefined;
+        report.results.push(
+          !path || skipReason
+            ? {
+                id: scenario.id,
+                workflow,
+                ...(path ? { pathId: path.pathId } : {}),
+                status: 'skipped',
+                reason: skipReason ?? 'workflow_not_supported',
+                observations: [],
+              }
+            : await runScenario(factory, workflow, scenario, path.approvalCapture, path.pathId),
+        );
+      }
+      for (const scenario of deviceCases) {
+        const id = `ddc-${scenario}`;
+        report.results.push(
+          path
+            ? await runDeviceScenario(factory, workflow, scenario, evidenceMode, path.pathId)
+            : {
+                id,
+                workflow,
+                status: 'skipped',
+                reason: 'workflow_not_supported',
+                observations: [],
+              },
+        );
+      }
     }
   }
   report.status =
@@ -433,6 +553,18 @@ export async function runAcceptance(
 
 // Never copy arbitrary adapter strings or exception text to reports.
 async function prerequisites(adapter: MerchantAdapter, result: ScenarioResult) {
+  const lab = await adapter.verifyEnvironment();
+  const failed = environmentChecks.find((check) => lab[check] !== true);
+  if (failed) {
+    result.status = 'blocked';
+    result.reason = failed;
+    return false;
+  }
+  if (!result.pathId || (await adapter.selectPath(result.pathId)) !== result.pathId) {
+    result.status = 'blocked';
+    result.reason = 'path_unavailable';
+    return false;
+  }
   if (!adapter.preflight) return true;
   const reason = await adapter.preflight(result.id, result.workflow);
   switch (reason) {
@@ -500,9 +632,11 @@ async function runScenario(
   workflow: Workflow,
   scenario: Scenario,
   approvalCapture: Setup['approvalCapture'],
+  pathId: string,
 ): Promise<ScenarioResult> {
   const result: ScenarioResult = {
     id: scenario.id,
+    pathId,
     workflow,
     approvalCapture,
     status: 'passed',
@@ -526,6 +660,7 @@ async function runScenario(
     await merchant.setup(structuredClone(setup));
     stage = 'exercise';
     const matchesRecovery = recoveryCheck();
+    const matchesReport = reportingCheck();
     const check: Check = async (expected, timing) => {
       const observed = await merchant.observe();
       const actual = observationSchema.parse(observed);
@@ -563,7 +698,8 @@ async function runScenario(
       }
       assert(
         'paymentEvents',
-        checkPaymentLedger(actual, approvalCapture === 'manual' && actual.review === 'none') &&
+        (actual.captures === 0 || actual.captureRequested) &&
+          checkPaymentLedger(actual, approvalCapture === 'manual' && actual.review === 'none') &&
           (!previous ||
             previous.paymentEvents.every((event, i) => actual.paymentEvents[i] === event)),
       );
@@ -579,6 +715,8 @@ async function runScenario(
       } else {
         assert('evaluationRecovery', actual.evaluationRecovery === 'none');
       }
+      if (expected.reporting === 'confirmed' || expected.reporting === 'pending')
+        assert('reporting', matchesReport(actual, observed.reportEvidence));
       if (timing && 'probeRelease' in timing) {
         if (typeof merchant.attemptFulfillment !== 'function') {
           stage = 'fulfillment_driver';
@@ -590,7 +728,7 @@ async function runScenario(
       }
       return actual;
     };
-    if (!setup.operation) {
+    if (!setup.operation && !setup.invalidAmount) {
       await check({
         payment: paymentAtEvaluation[workflow],
         fulfillmentAllowed: false,
@@ -608,7 +746,7 @@ async function runScenario(
       (expected, timing) =>
         check(
           {
-            ...(!setup.operation && !setup.transport
+            ...(!setup.operation && !setup.transport && !setup.invalidAmount
               ? { evaluationAttempts: 1, decisionSource: 'kount' }
               : {}),
             ...expected,
@@ -623,6 +761,7 @@ async function runScenario(
           {
             evaluationAttempts: setup.transport?.length ?? 1,
             payment: 'authorized',
+            captureRequested: true,
             authorizationAttempts: 1,
             captures: 0,
             refunds: 0,
@@ -632,11 +771,11 @@ async function runScenario(
           },
           { probeRelease: true },
         );
-        if (!merchant.capture) {
+        if (!merchant.settleCapture) {
           stage = 'manual_capture_driver';
           throw new Error('Manual capture driver unavailable');
         }
-        await merchant.capture('attempt-1');
+        await merchant.settleCapture('attempt-1');
       },
     );
   } catch {
@@ -652,9 +791,11 @@ async function runDeviceScenario(
   workflow: Workflow,
   scenario: DeviceCollectionCase,
   mode: AcceptanceReport['evidenceMode'],
+  pathId: string,
 ): Promise<ScenarioResult> {
   const result: ScenarioResult = {
     id: `ddc-${scenario}`,
+    pathId,
     workflow,
     status: 'passed',
     observations: [],
